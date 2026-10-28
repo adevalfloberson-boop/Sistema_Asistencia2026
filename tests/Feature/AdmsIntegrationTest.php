@@ -140,6 +140,22 @@ test('unknown biometric user remains available for a later retry', function () {
         ->and(AdmsEvent::query()->first()->processing_status)->toBe('unmatched');
 });
 
+test('adms operation log is recorded without exposing a fingerprint template', function () {
+    admsDevice();
+    $payload = "FP PIN=1001\tFID=2\tTMP=BASE64-SENSITIVE-TEMPLATE\n";
+
+    $this->call('POST', '/iclock/cdata?SN=M2F123456&table=OPERLOG', [], [], [], [], $payload)
+        ->assertOk()
+        ->assertSeeText('OK: 1');
+
+    $event = AdmsEvent::query()->firstOrFail();
+
+    expect($event->table_name)->toBe('OPERLOG')
+        ->and($event->user_id)->toBe('1001')
+        ->and($event->raw_payload)->toContain('[BIOMETRIA-OCULTA]')
+        ->and($event->raw_payload)->not->toContain('BASE64-SENSITIVE-TEMPLATE');
+});
+
 test('adms reader can poll and complete a supported command', function () {
     [, $device] = admsDevice();
     $command = DeviceCommand::query()->create([

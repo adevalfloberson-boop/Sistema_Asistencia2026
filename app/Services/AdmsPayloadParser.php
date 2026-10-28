@@ -7,6 +7,37 @@ use Carbon\Carbon;
 class AdmsPayloadParser
 {
     /**
+     * @return array<int, array{user_id: string|null, raw_payload: string, safe_payload: string}>
+     */
+    public function operationLines(string $payload): array
+    {
+        $events = [];
+
+        foreach (preg_split('/\r\n|\r|\n/', trim($payload)) ?: [] as $line) {
+            $line = trim($line);
+
+            if ($line === '') {
+                continue;
+            }
+
+            preg_match('/(?:^|[\t\s,])PIN=([^\t\s,]+)/i', $line, $pinMatch);
+            $safePayload = preg_replace(
+                '/((?:TMP|TEMPLATE|CONTENT|PHOTO|FACE)\s*=)[^\t\s,]*/i',
+                '$1[BIOMETRIA-OCULTA]',
+                $line,
+            );
+
+            $events[] = [
+                'user_id' => isset($pinMatch[1]) ? trim($pinMatch[1]) : null,
+                'raw_payload' => $line,
+                'safe_payload' => $safePayload ?? '[CONTENIDO-OCULTO]',
+            ];
+        }
+
+        return $events;
+    }
+
+    /**
      * @return array<int, array{user_id: string, event_at: Carbon, status_code: int|null, verify_mode: int|null, raw_payload: string}>
      */
     public function attendanceLines(string $payload): array

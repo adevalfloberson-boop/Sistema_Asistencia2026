@@ -128,7 +128,9 @@ Route::middleware('role:superadmin')->prefix('dashboard/superadmin')->group(func
     Route::put('/instituciones/{school}/estado', [SuperAdminController::class, 'changeSchoolStatus'])->name('superadmin.schools.status');
     Route::post('/administradores', [SuperAdminController::class, 'storeAdministrator'])->name('superadmin.administrators.store');
     Route::put('/administradores/{administrator}/contrasena', [SuperAdminController::class, 'resetAdministratorPassword'])->name('superadmin.administrators.password');
+    Route::put('/usuarios/{user}/estado', [SuperAdminController::class, 'changeUserStatus'])->name('superadmin.users.status');
     Route::get('/instituciones/{school}/respaldo', [SuperAdminController::class, 'downloadBackup'])->name('superadmin.schools.backup');
+    Route::put('/lectores/{device}/asignar', [SuperAdminController::class, 'assignReader'])->name('superadmin.readers.assign');
 });
 
 Route::middleware('role:teacher')->prefix('dashboard/docente')->group(function (): void {

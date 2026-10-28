@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AdmsEvent;
 use App\Models\BiometricDevice;
 use App\Models\BiometricEnrollment;
 use App\Models\DeviceCommand;
@@ -52,6 +53,20 @@ class AdmsController extends Controller
                 $processed++;
             }
         } elseif ($table === 'OPERLOG') {
+            foreach ($parser->operationLines($payload) as $event) {
+                AdmsEvent::query()->firstOrCreate(
+                    ['device_event_key' => hash('sha256', "operlog|{$device->id}|{$event['raw_payload']}")],
+                    [
+                        'biometric_device_id' => $device->id,
+                        'table_name' => 'OPERLOG',
+                        'user_id' => $event['user_id'],
+                        'processing_status' => 'received',
+                        'raw_payload' => $event['safe_payload'],
+                    ],
+                );
+                $processed++;
+            }
+
             $commandType = match (true) {
                 str_starts_with(ltrim($payload), 'USER ') => 'query_users',
                 str_starts_with(ltrim($payload), 'FP ') => 'query_fingerprints',
