@@ -8,7 +8,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="Familias">
-    <link rel="manifest" href="{{ route('guardian.manifest', $student->guardian_portal_token) }}">
+    <link rel="manifest" href="{{ $manifestUrl }}">
     <link rel="icon" href="{{ asset('pwa/guardian-icon.svg') }}" type="image/svg+xml">
     <title>{{ $student->nombre }} · Portal familiar</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -74,7 +74,7 @@
 
     <script>
         (() => {
-            const endpoint = @json(route('guardian.activity', $student->guardian_portal_token));
+            const endpoint = @json($activityUrl);
             const studentName = @json($student->nombre.' '.$student->apellido);
             const toneClasses = {
                 present: 'bg-emerald-500 text-white shadow-emerald-900/20',

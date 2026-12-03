@@ -45,9 +45,9 @@ Route::post('/api/asistencia', [DashboardController::class, 'registrarAsistencia
 Route::get('/vista-asistencia/{token}', [PublicDashboardController::class, 'show'])->middleware('throttle:120,1')->name('public.dashboard.show');
 Route::get('/vista-asistencia/{token}/actividad', [PublicDashboardController::class, 'activity'])->middleware('throttle:120,1')->name('public.dashboard.activity');
 Route::get('/familia/offline', fn () => view('dashboards.guardian-offline'))->name('guardian.offline');
-Route::get('/familia/{token}', [GuardianPortalController::class, 'show'])->middleware('throttle:120,1')->name('guardian.show');
-Route::get('/familia/{token}/actividad', [GuardianPortalController::class, 'activity'])->middleware('throttle:120,1')->name('guardian.activity');
-Route::get('/familia/{token}/manifest.webmanifest', [GuardianPortalController::class, 'manifest'])->middleware('throttle:120,1')->name('guardian.manifest');
+Route::get('/familia/{student}', [GuardianPortalController::class, 'show'])->middleware(['signed', 'throttle:120,1'])->name('guardian.show');
+Route::get('/familia/{student}/actividad', [GuardianPortalController::class, 'activity'])->middleware(['signed', 'throttle:120,1'])->name('guardian.activity');
+Route::get('/familia/{student}/manifest.webmanifest', [GuardianPortalController::class, 'manifest'])->middleware(['signed', 'throttle:120,1'])->name('guardian.manifest');
 Route::get('/autorizar-salidas/{token}', [PublicEarlyDepartureController::class, 'show'])->middleware('throttle:120,1')->name('public.early-departures.show');
 Route::post('/autorizar-salidas/{token}', [PublicEarlyDepartureController::class, 'store'])->middleware('throttle:60,1')->name('public.early-departures.store');
 Route::delete('/autorizar-salidas/{token}/{authorization}', [PublicEarlyDepartureController::class, 'destroy'])->middleware('throttle:60,1')->name('public.early-departures.destroy');

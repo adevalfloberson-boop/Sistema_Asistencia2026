@@ -6,24 +6,27 @@ use App\Models\Attendance;
 use App\Models\Student;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Str;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 use Illuminate\View\View;
 
 class GuardianPortalController extends Controller
 {
-    public function show(string $token): View
+    public function show(Request $request, Student $student): View
     {
-        $student = $this->studentForToken($token);
+        $this->ensurePortalAccess($student, $request->string('version')->toString());
 
         return view('dashboards.guardian-portal', [
-            'student' => $student,
+            'student' => $student->loadMissing(['school', 'course']),
             'portal' => $this->portalData($student),
+            'activityUrl' => $this->signedPortalUrl('guardian.activity', $student),
+            'manifestUrl' => $this->signedPortalUrl('guardian.manifest', $student),
         ]);
     }
 
-    public function activity(string $token): JsonResponse
+    public function activity(Request $request, Student $student): JsonResponse
     {
-        $student = $this->studentForToken($token);
+        $this->ensurePortalAccess($student, $request->string('version')->toString());
 
         return response()->json([
             ...$this->portalData($student),
@@ -31,17 +34,18 @@ class GuardianPortalController extends Controller
         ]);
     }
 
-    public function manifest(string $token): JsonResponse
+    public function manifest(Request $request, Student $student): JsonResponse
     {
-        $student = $this->studentForToken($token);
+        $this->ensurePortalAccess($student, $request->string('version')->toString());
+        $student->loadMissing('school');
         $schoolName = $student->school->short_name ?: $student->school->name;
 
         return response()->json([
-            'id' => route('guardian.show', $token),
+            'id' => $this->signedPortalUrl('guardian.show', $student),
             'name' => "Familias · {$schoolName}",
             'short_name' => 'Familias',
             'description' => 'Asistencia escolar privada para padres y tutores.',
-            'start_url' => route('guardian.show', $token),
+            'start_url' => $this->signedPortalUrl('guardian.show', $student),
             'scope' => url('/familia/'),
             'display' => 'standalone',
             'background_color' => '#f8fafc',
@@ -58,26 +62,56 @@ class GuardianPortalController extends Controller
 
     public function generate(Student $student): RedirectResponse
     {
-        $student->update(['guardian_portal_token' => Str::random(64)]);
+        $this->rotatePortalVersion($student);
 
-        return back()->with('success', "Portal familiar activado para {$student->nombre} {$student->apellido}.");
+        return back()->with('success', "Enlace familiar renovado para {$student->nombre} {$student->apellido}.");
     }
 
     public function revoke(Student $student): RedirectResponse
     {
-        $student->update(['guardian_portal_token' => null]);
+        $this->rotatePortalVersion($student);
 
-        return back()->with('success', "Portal familiar desactivado para {$student->nombre} {$student->apellido}.");
+        return back()->with('success', "El enlace familiar anterior de {$student->nombre} {$student->apellido} fue invalidado.");
     }
 
-    private function studentForToken(string $token): Student
+    public static function portalUrl(Student $student): string
     {
-        return Student::query()
-            ->with(['school', 'course'])
-            ->where('guardian_portal_token', $token)
-            ->where('is_active', true)
-            ->whereHas('school', fn ($query) => $query->where('is_active', true))
-            ->firstOrFail();
+        return URL::signedRoute('guardian.show', [
+            'student' => $student,
+            'version' => self::portalVersion($student),
+        ]);
+    }
+
+    private function ensurePortalAccess(Student $student, string $version): void
+    {
+        $student->loadMissing('school');
+
+        abort_unless(
+            $student->is_active
+            && $student->school?->is_active
+            && hash_equals(self::portalVersion($student), $version),
+            404,
+        );
+    }
+
+    private function rotatePortalVersion(Student $student): void
+    {
+        $nextVersionAt = ($student->updated_at ?? now())->copy()->addSecond();
+
+        $student->forceFill(['updated_at' => $nextVersionAt])->saveQuietly();
+    }
+
+    private function signedPortalUrl(string $route, Student $student): string
+    {
+        return URL::signedRoute($route, [
+            'student' => $student,
+            'version' => self::portalVersion($student),
+        ]);
+    }
+
+    private static function portalVersion(Student $student): string
+    {
+        return hash('sha256', $student->updated_at?->format('U.u') ?? (string) $student->getKey());
     }
 
     /** @return array{status: array{label: string, tone: string, detail: string}, today: array<int, array<string, mixed>>, recent: array<int, array<string, mixed>>, last_record_id: int|null} */
@@ -100,26 +134,10 @@ class GuardianPortalController extends Controller
         $latest = $todayAttendances->last();
 
         $status = match (true) {
-            $latest === null => [
-                'label' => 'Sin registro hoy',
-                'tone' => 'pending',
-                'detail' => 'Todavía no se ha recibido una marcación.',
-            ],
-            $latest->tipo === 'Salida' => [
-                'label' => 'Salida registrada',
-                'tone' => 'departed',
-                'detail' => 'Última marcación a las '.$latest->fecha_hora->format('H:i').'.',
-            ],
-            $latest->is_late => [
-                'label' => 'Presente con tardanza',
-                'tone' => 'late',
-                'detail' => 'Entrada registrada a las '.$latest->fecha_hora->format('H:i').'.',
-            ],
-            default => [
-                'label' => 'Presente',
-                'tone' => 'present',
-                'detail' => 'Entrada registrada a las '.$latest->fecha_hora->format('H:i').'.',
-            ],
+            $latest === null => ['label' => 'Sin registro hoy', 'tone' => 'pending', 'detail' => 'Todavía no se ha recibido una marcación.'],
+            $latest->tipo === 'Salida' => ['label' => 'Salida registrada', 'tone' => 'departed', 'detail' => 'Última marcación a las '.$latest->fecha_hora->format('H:i').'.'],
+            $latest->is_late => ['label' => 'Presente con tardanza', 'tone' => 'late', 'detail' => 'Entrada registrada a las '.$latest->fecha_hora->format('H:i').'.'],
+            default => ['label' => 'Presente', 'tone' => 'present', 'detail' => 'Entrada registrada a las '.$latest->fecha_hora->format('H:i').'.'],
         };
 
         return [

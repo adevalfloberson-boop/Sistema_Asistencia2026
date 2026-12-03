@@ -1,11 +1,13 @@
 <?php
 
+use App\Http\Controllers\GuardianPortalController;
 use App\Models\Attendance;
 use App\Models\Course;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\URL;
 
 uses(RefreshDatabase::class);
 
@@ -27,13 +29,15 @@ test('administrator can activate and revoke a private guardian portal', function
 
     $this->withSession($session)->post(route('students.guardian-portal.generate', $student))->assertRedirect();
 
-    $token = $student->fresh()->guardian_portal_token;
-    expect($token)->toBeString()->toHaveLength(64);
-    $this->get(route('guardian.show', $token))->assertOk()->assertSee('Portal de familias')->assertSee('Ana Familia');
-    $this->getJson(route('guardian.manifest', $token))->assertOk()->assertJsonPath('display', 'standalone');
+    $student->refresh();
+    $portalUrl = GuardianPortalController::portalUrl($student);
+    $version = hash('sha256', $student->updated_at->format('U.u'));
+    $manifestUrl = URL::signedRoute('guardian.manifest', ['student' => $student, 'version' => $version]);
+    $this->get($portalUrl)->assertOk()->assertSee('Portal de familias')->assertSee('Ana Familia');
+    $this->getJson($manifestUrl)->assertOk()->assertJsonPath('display', 'standalone');
 
     $this->withSession($session)->delete(route('students.guardian-portal.revoke', $student))->assertRedirect();
-    $this->get(route('guardian.show', $token))->assertNotFound();
+    $this->get($portalUrl)->assertNotFound();
 });
 
 test('guardian activity exposes only the linked student records', function () {
@@ -47,7 +51,6 @@ test('guardian activity exposes only the linked student records', function () {
         'apellido' => 'Protegido',
         'curso' => $course->name,
         'id_lector' => '502',
-        'guardian_portal_token' => str_repeat('g', 64),
         'is_active' => true,
     ]);
     $otherStudent = Student::query()->create([
@@ -77,7 +80,10 @@ test('guardian activity exposes only the linked student records', function () {
         ]);
     }
 
-    $this->getJson(route('guardian.activity', $student->guardian_portal_token))
+    $version = hash('sha256', $student->updated_at->format('U.u'));
+    $activityUrl = URL::signedRoute('guardian.activity', ['student' => $student, 'version' => $version]);
+
+    $this->getJson($activityUrl)
         ->assertOk()
         ->assertJsonPath('status.label', 'Presente')
         ->assertJsonCount(1, 'today')
@@ -100,10 +106,11 @@ test('school administrator cannot manage a guardian portal from another school',
         'is_active' => true,
     ]);
     $admin = User::factory()->create(['school_id' => $school->id, 'role' => 'admin']);
+    $previousUpdatedAt = $student->updated_at;
 
     $this->withSession(['user' => ['id' => $admin->id, 'role' => 'admin', 'school_id' => $school->id]])
         ->post(route('students.guardian-portal.generate', $student))
         ->assertForbidden();
 
-    expect($student->fresh()->guardian_portal_token)->toBeNull();
+    expect($student->fresh()->updated_at->equalTo($previousUpdatedAt))->toBeTrue();
 });
