@@ -18,6 +18,7 @@ class Student extends Model
         'sexo',
         'father_email',
         'mother_email',
+        'guardian_portal_token',
         'numero_lista',
         'area',
         'seccion',
@@ -29,6 +30,10 @@ class Student extends Model
         'face_consent_at',
         'face_synced_at',
         'is_active',
+    ];
+
+    protected $hidden = [
+        'guardian_portal_token',
     ];
 
     protected function casts(): array
