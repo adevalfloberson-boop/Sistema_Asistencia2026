@@ -2,6 +2,7 @@
     $setting = $settingsSchool->notificationSetting;
     $entryTime = $settingsSchool->attendance_entry_time?->copy() ?? now()->setTime(8, 0);
     $exitTime = $settingsSchool->attendance_exit_time?->copy() ?? now()->setTime(14, 0);
+    $exitEnabledAt = $exitTime->copy()->subMinutes(15);
     $lateAt = $entryTime->copy()->addMinutes($settingsSchool->attendance_late_grace_minutes + 1);
     $inputClass = 'mt-2 w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-3 text-sm outline-none transition focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 dark:border-slate-700 dark:bg-slate-950';
     $deviceAlertRecipients = old('device_alert_recipients', preg_split('/[\s,;]+/', (string) $setting?->device_alert_email, -1, PREG_SPLIT_NO_EMPTY));
@@ -35,7 +36,7 @@
             </div>
             <div class="mt-5 rounded-xl bg-slate-950 p-4 text-slate-100">
                 <p class="text-[11px] font-black uppercase tracking-[.18em] text-teal-300">Resumen de reglas actuales</p>
-                <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2"><div><dt class="text-slate-400">Entrada programada</dt><dd class="font-black">{{ $entryTime->format('H:i') }}</dd></div><div><dt class="text-slate-400">La tardanza comienza</dt><dd class="font-black text-amber-300">{{ $lateAt->format('H:i') }}</dd></div><div><dt class="text-slate-400">Salida programada</dt><dd class="font-black">{{ $exitTime->format('H:i') }}</dd></div><div><dt class="text-slate-400">Salida anticipada</dt><dd class="font-black text-teal-300">Sólo con autorización</dd></div></dl>
+                <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2"><div><dt class="text-slate-400">Entrada programada</dt><dd class="font-black">{{ $entryTime->format('H:i') }}</dd></div><div><dt class="text-slate-400">La tardanza comienza</dt><dd class="font-black text-amber-300">{{ $lateAt->format('H:i') }}</dd></div><div><dt class="text-slate-400">Salida oficial</dt><dd class="font-black">{{ $exitTime->format('H:i') }}</dd></div><div><dt class="text-slate-400">Ponche de salida habilitado</dt><dd class="font-black text-teal-300">{{ $exitEnabledAt->format('H:i') }}</dd></div></dl>
             </div>
             <div class="mt-4 grid gap-2 rounded-xl border border-stone-200 p-4 dark:border-slate-700 sm:grid-cols-[1fr_auto_1fr_auto_1fr]"><div><p class="text-[10px] font-black tracking-widest text-teal-500">PRIMER PONCHE</p><p class="mt-1 font-black">Entrada</p></div><span class="self-center text-slate-400">→</span><div><p class="text-[10px] font-black tracking-widest text-teal-500">ANTES DE LA HORA</p><p class="mt-1 font-black">Requiere permiso</p></div><span class="self-center text-slate-400">→</span><div><p class="text-[10px] font-black tracking-widest text-teal-500">HORA DE SALIDA</p><p class="mt-1 font-black">Salida habilitada</p></div></div>
             <button class="mt-5 rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-black text-white hover:bg-teal-500" type="submit">Guardar reglas</button>

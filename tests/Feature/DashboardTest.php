@@ -251,6 +251,8 @@ test('biometric enrollment is presented as a guided flow with real person status
         ->assertSee('data-biometric-enrollment', escape: false)
         ->assertSee('Registro biométrico')
         ->assertSee('Nombre, matrícula o ID biométrico...')
+        ->assertSee('data-biometric-course-filter', escape: false)
+        ->assertSee('<option value="2.º secundaria a">2.º Secundaria A</option>', escape: false)
         ->assertSee('data-student-fingers="1"', escape: false)
         ->assertSee('data-student-face-status="pending"', escape: false)
         ->assertSee(route('devices.enroll'), escape: false)

@@ -158,6 +158,198 @@ test('adms reader can poll and complete a supported command', function () {
     expect($command->fresh()->status)->toBe('completed');
 });
 
+test('adms reader can receive a clear data command', function () {
+    [, $device] = admsDevice();
+    $command = DeviceCommand::query()->create([
+        'biometric_device_id' => $device->id,
+        'type' => 'clear_data',
+        'status' => 'pending',
+    ]);
+
+    $this->get('/iclock/getrequest?SN=M2F123456')
+        ->assertOk()
+        ->assertSeeText("C:{$command->id}:CLEAR DATA");
+
+    $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$command->id}&Return=0&CMD=CLEAR DATA")
+        ->assertOk();
+
+    expect($command->fresh()->status)->toBe('completed');
+});
+
+test('adms reader can receive a command to upload all attendance logs', function () {
+    [, $device] = admsDevice();
+    $command = DeviceCommand::query()->create([
+        'biometric_device_id' => $device->id,
+        'type' => 'query_attendance_logs',
+        'payload' => [
+            'start_time' => '2000-01-01 00:00:00',
+            'end_time' => '2026-11-25 14:30:00',
+        ],
+        'status' => 'pending',
+    ]);
+
+    $this->get('/iclock/getrequest?SN=M2F123456')
+        ->assertOk()
+        ->assertSeeText("C:{$command->id}:DATA QUERY ATTLOG");
+
+    $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$command->id}&Return=0&CMD=DATA")
+        ->assertOk();
+
+    expect($command->fresh()->status)->toBe('completed');
+});
+
+test('adms reader is automatically asked for attendance logs once per recovery interval', function () {
+    [, $device] = admsDevice();
+    config(['attendance.adms_recovery_interval_seconds' => 60]);
+
+    $this->get('/iclock/getrequest?SN=M2F123456')
+        ->assertOk()
+        ->assertSeeText('DATA QUERY ATTLOG');
+
+    $firstCommand = DeviceCommand::query()
+        ->where('biometric_device_id', $device->id)
+        ->where('type', 'query_attendance_logs')
+        ->sole();
+
+    expect($firstCommand->requested_by)->toBe('automatic-recovery');
+
+    $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$firstCommand->id}&Return=0&CMD=DATA")
+        ->assertOk();
+
+    $this->get('/iclock/getrequest?SN=M2F123456')
+        ->assertOk()
+        ->assertSeeText('OK');
+
+    expect(DeviceCommand::query()->where('type', 'query_attendance_logs')->count())->toBe(1);
+
+    $this->travel(61)->seconds();
+
+    $this->get('/iclock/getrequest?SN=M2F123456')
+        ->assertOk()
+        ->assertSeeText('DATA QUERY ATTLOG');
+
+    expect(DeviceCommand::query()->where('type', 'query_attendance_logs')->count())->toBe(2);
+
+    $this->travelBack();
+});
+
+test('adms reader can return its user list for a query command', function () {
+    [, $device] = admsDevice();
+    $command = DeviceCommand::query()->create([
+        'biometric_device_id' => $device->id,
+        'type' => 'query_users',
+        'status' => 'pending',
+    ]);
+
+    $this->get('/iclock/getrequest?SN=M2F123456')
+        ->assertOk()
+        ->assertSeeText("C:{$command->id}:DATA QUERY USERINFO");
+
+    $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$command->id}&Return=0&CMD=DATA")
+        ->assertOk();
+
+    expect($command->fresh()->status)->toBe('processing');
+
+    $payload = "USER PIN=1\tName=Ana Pérez\tPri=0\nUSER PIN=2\tName=Luis Gómez\tPri=0\n";
+    $this->call('POST', '/iclock/cdata?SN=M2F123456&table=OPERLOG', [], [], [], [], $payload)
+        ->assertOk()
+        ->assertSeeText('OK: 2');
+
+    expect($command->fresh()->status)->toBe('completed')
+        ->and($command->fresh()->result)->toMatchArray([
+            'table' => 'OPERLOG',
+            'payload' => $payload,
+        ]);
+
+    $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$command->id}&Return=0&CMD=DATA")
+        ->assertOk();
+
+    expect($command->fresh()->result)->toMatchArray([
+        'table' => 'OPERLOG',
+        'payload' => $payload,
+    ]);
+});
+
+test('adms reader can return its fingerprint templates for a query command', function () {
+    [, $device] = admsDevice();
+    $command = DeviceCommand::query()->create([
+        'biometric_device_id' => $device->id,
+        'type' => 'query_fingerprints',
+        'payload' => ['user_id' => '2', 'finger_index' => 0],
+        'status' => 'pending',
+    ]);
+
+    $this->get('/iclock/getrequest?SN=M2F123456')
+        ->assertOk()
+        ->assertSeeText("C:{$command->id}:DATA QUERY FINGERTMP PIN=2\tFID=0");
+
+    $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$command->id}&Return=0&CMD=DATA")
+        ->assertOk();
+
+    $payload = "FP PIN=1\tFID=0\tSize=8\tValid=1\tTMP=AQIDBA==\n";
+    $this->call('POST', '/iclock/cdata?SN=M2F123456&table=OPERLOG', [], [], [], [], $payload)
+        ->assertOk()
+        ->assertSeeText('OK: 1');
+
+    expect($command->fresh()->status)->toBe('completed')
+        ->and($command->fresh()->result)->toMatchArray([
+            'table' => 'OPERLOG',
+            'payload' => $payload,
+        ]);
+});
+
+test('adms reader can receive one user record for synchronization', function () {
+    [, $device] = admsDevice();
+    $command = DeviceCommand::query()->create([
+        'biometric_device_id' => $device->id,
+        'type' => 'sync_user',
+        'payload' => [
+            'user_id' => '2',
+            'name' => 'Usuario Prueba',
+            'privilege' => 0,
+        ],
+        'status' => 'pending',
+    ]);
+
+    $this->get('/iclock/getrequest?SN=M2F123456')
+        ->assertOk()
+        ->assertSeeText("C:{$command->id}:DATA UPDATE USERINFO PIN=2\tName=Usuario Prueba\tPri=0");
+
+    $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$command->id}&Return=0&CMD=DATA")
+        ->assertOk();
+
+    expect($command->fresh()->status)->toBe('completed');
+});
+
+test('adms reader can return a face photo without storing binary data directly in json', function () {
+    [, $device] = admsDevice();
+    $command = DeviceCommand::query()->create([
+        'biometric_device_id' => $device->id,
+        'type' => 'query_face_photo',
+        'payload' => ['user_id' => '2'],
+        'status' => 'pending',
+    ]);
+
+    $this->get('/iclock/getrequest?SN=M2F123456')
+        ->assertOk()
+        ->assertSeeText("C:{$command->id}:DATA QUERY USERPIC PIN=2");
+
+    $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$command->id}&Return=0&CMD=DATA")
+        ->assertOk();
+
+    $payload = "BIOPHOTO PIN=2\tType=9\tSize=4\tContent=/9j/\n";
+    $this->call('POST', '/iclock/cdata?SN=M2F123456&table=OPERLOG', [], [], [], ['CONTENT_TYPE' => 'text/plain'], $payload)
+        ->assertOk()
+        ->assertSeeText('OK: 1');
+
+    expect($command->fresh()->status)->toBe('completed')
+        ->and($command->fresh()->result)->toMatchArray([
+            'table' => 'OPERLOG',
+            'content_type' => 'text/plain',
+            'payload_base64' => base64_encode($payload),
+        ]);
+});
+
 test('adms reader can receive and complete a remote fingerprint enrollment', function () {
     [$school, $device] = admsDevice();
     $student = Student::query()->create([
@@ -231,6 +423,38 @@ test('adms reader reports a failed remote fingerprint enrollment', function () {
     expect($command->fresh()->status)->toBe('failed')
         ->and($enrollment->fresh()->status)->toBe('failed')
         ->and($enrollment->fresh()->error)->toContain('código -1');
+});
+
+test('adms reader can activate its camera and complete remote face enrollment', function () {
+    [$school, $device] = admsDevice();
+    $student = Student::query()->create([
+        'school_id' => $school->id,
+        'matricula' => 'MAT-FACE-CAPTURE-001',
+        'nombre' => 'Mario',
+        'apellido' => 'Reyes',
+        'curso' => '3º A',
+        'id_lector' => '603',
+        'face_sync_status' => 'pending',
+        'face_consent_at' => now(),
+    ]);
+    $command = DeviceCommand::query()->create([
+        'biometric_device_id' => $device->id,
+        'student_id' => $student->id,
+        'type' => 'enroll_face',
+        'payload' => ['user_id' => '603', 'biometric_type' => 9, 'instance' => 0],
+        'status' => 'pending',
+    ]);
+
+    $this->get('/iclock/getrequest?SN=M2F123456')
+        ->assertOk()
+        ->assertSeeText("C:{$command->id}:ENROLL_BIO TYPE=9\tNO=0\tPIN=603\tRETRY=3\tOVERWRITE=1\tMODE=1");
+
+    $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$command->id}&Return=0&CMD=ENROLL_BIO")
+        ->assertOk();
+
+    expect($command->fresh()->status)->toBe('completed')
+        ->and($student->fresh()->face_sync_status)->toBe('synced')
+        ->and($student->fresh()->face_synced_at)->not->toBeNull();
 });
 
 test('adms reader receives a visible face comparison photo and confirms synchronization', function () {

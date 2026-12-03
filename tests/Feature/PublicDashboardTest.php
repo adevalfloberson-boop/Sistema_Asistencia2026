@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Attendance;
+use App\Models\Course;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\User;
@@ -29,8 +30,13 @@ test('public dashboard shows live attendance without authentication', function (
         'name' => 'Centro Escolar en Vivo',
         'public_dashboard_token' => str_repeat('a', 64),
     ]);
+    $course = Course::factory()->create([
+        'school_id' => $school->id,
+        'name' => '5to A',
+    ]);
     $student = Student::query()->create([
         'school_id' => $school->id,
+        'course_id' => $course->id,
         'matricula' => 'EST-002',
         'nombre' => 'María',
         'apellido' => 'Pérez',
@@ -40,6 +46,7 @@ test('public dashboard shows live attendance without authentication', function (
     ]);
     Student::query()->create([
         'school_id' => $school->id,
+        'course_id' => $course->id,
         'matricula' => 'EST-003',
         'nombre' => 'José',
         'apellido' => 'Ausente',
@@ -49,6 +56,7 @@ test('public dashboard shows live attendance without authentication', function (
     ]);
     $internshipStudent = Student::query()->create([
         'school_id' => $school->id,
+        'course_id' => $course->id,
         'matricula' => 'EST-004',
         'nombre' => 'Laura',
         'apellido' => 'Pasantía',
@@ -94,4 +102,61 @@ test('public dashboard shows live attendance without authentication', function (
         ->assertJsonPath('rosters.absent.0.name', 'José Ausente')
         ->assertJsonMissing(['name' => 'Laura Pasantía'])
         ->assertJsonPath('records.0.name', 'María Pérez');
+});
+
+test('public dashboard excludes students and records from deactivated courses', function () {
+    $school = School::query()->create([
+        'code' => 'ARCHIVE001',
+        'name' => 'Centro con cursos archivados',
+        'public_dashboard_token' => str_repeat('b', 64),
+    ]);
+    $activeCourse = Course::factory()->create([
+        'school_id' => $school->id,
+        'name' => 'Curso Activo',
+        'is_active' => true,
+    ]);
+    $inactiveCourse = Course::factory()->create([
+        'school_id' => $school->id,
+        'name' => 'Curso Archivado',
+        'is_active' => false,
+    ]);
+    $activeStudent = Student::query()->create([
+        'school_id' => $school->id,
+        'course_id' => $activeCourse->id,
+        'matricula' => 'ACTIVE-001',
+        'nombre' => 'Alumno',
+        'apellido' => 'Activo',
+        'curso' => $activeCourse->name,
+        'id_lector' => 'ACTIVE-1',
+    ]);
+    $archivedStudent = Student::query()->create([
+        'school_id' => $school->id,
+        'course_id' => $inactiveCourse->id,
+        'matricula' => 'ARCHIVED-001',
+        'nombre' => 'Alumno',
+        'apellido' => 'Archivado',
+        'curso' => $inactiveCourse->name,
+        'id_lector' => 'ARCHIVED-1',
+    ]);
+
+    foreach ([$activeStudent, $archivedStudent] as $student) {
+        Attendance::query()->create([
+            'school_id' => $school->id,
+            'student_id' => $student->id,
+            'matricula' => $student->matricula,
+            'id_lector' => $student->id_lector,
+            'fecha_hora' => now(),
+            'curso' => $student->curso,
+            'estado' => 'A tiempo',
+            'tipo' => 'Entrada',
+            'is_ignored' => false,
+        ]);
+    }
+
+    $this->getJson(route('public.dashboard.activity', $school->public_dashboard_token))
+        ->assertOk()
+        ->assertJsonPath('summary.total', 1)
+        ->assertJsonPath('summary.present', 1)
+        ->assertJsonPath('courses.0.name', 'Curso Activo')
+        ->assertJsonMissing(['name' => 'Alumno Archivado']);
 });

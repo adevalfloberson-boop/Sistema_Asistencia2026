@@ -51,6 +51,58 @@ class AdmsController extends Controller
                 $processor->process($device, $event);
                 $processed++;
             }
+        } elseif ($table === 'OPERLOG') {
+            $commandType = match (true) {
+                str_starts_with(ltrim($payload), 'USER ') => 'query_users',
+                str_starts_with(ltrim($payload), 'FP ') => 'query_fingerprints',
+                str_starts_with(strtolower(ltrim($payload)), 'biophoto ') => 'query_face_photo',
+                default => 'query_fingerprints',
+            };
+
+            $command = $device->commands()
+                ->where('type', $commandType)
+                ->where('status', 'processing')
+                ->latest('id')
+                ->first();
+
+            if ($command !== null) {
+                $command->update([
+                    'status' => 'completed',
+                    'result' => $command->type === 'query_face_photo'
+                        ? [
+                            'table' => $table,
+                            'content_type' => $request->header('Content-Type'),
+                            'payload_base64' => base64_encode($payload),
+                        ]
+                        : [
+                            'table' => $table,
+                            'payload' => $payload,
+                        ],
+                    'completed_at' => now(),
+                ]);
+
+                $processed = count(array_filter(preg_split('/\r\n|\r|\n/', trim($payload)) ?: []));
+            }
+        } elseif ($table !== 'OPTIONS') {
+            $command = $device->commands()
+                ->where('type', 'query_face_photo')
+                ->where('status', 'processing')
+                ->latest('id')
+                ->first();
+
+            if ($command !== null && $payload !== '') {
+                $command->update([
+                    'status' => 'completed',
+                    'result' => [
+                        'table' => $table,
+                        'content_type' => $request->header('Content-Type'),
+                        'payload_base64' => base64_encode($payload),
+                    ],
+                    'completed_at' => now(),
+                ]);
+
+                $processed = 1;
+            }
         }
 
         return $this->plain("OK: {$processed}");
@@ -70,6 +122,7 @@ class AdmsController extends Controller
         $device = $this->device($request);
         $this->markOnline($device, $request);
         $processor->retryUnmatched($device);
+        $this->queueAutomaticAttendanceRecovery($device);
 
         $command = DB::transaction(function () use ($device): ?DeviceCommand {
             $command = $device->commands()
@@ -92,9 +145,16 @@ class AdmsController extends Controller
 
         $instruction = match ($command->type) {
             'inspect' => 'INFO',
+            'clear_data' => 'CLEAR DATA',
             'sync_time' => 'SET OPTIONS DateTime='.now()->format('Y-m-d H:i:s'),
             'enroll' => $this->fingerprintEnrollmentInstruction($command),
+            'enroll_face' => $this->faceEnrollmentInstruction($command),
             'sync_face' => $this->facePhotoInstruction($command),
+            'sync_user' => $this->userSyncInstruction($command),
+            'query_users' => 'DATA QUERY USERINFO',
+            'query_fingerprints' => $this->fingerprintQueryInstruction($command),
+            'query_attendance_logs' => $this->attendanceLogQueryInstruction($command),
+            'query_face_photo' => $this->facePhotoQueryInstruction($command),
             default => null,
         };
 
@@ -124,12 +184,20 @@ class AdmsController extends Controller
         $command = $device->commands()->find($commandId);
 
         if ($command !== null) {
-            $command->update([
-                'status' => $returnCode === 0 ? 'completed' : 'failed',
-                'result' => ['return_code' => $returnCode, 'payload' => $payload],
-                'error' => $returnCode === 0 ? null : "El lector devolvió el código {$returnCode}.",
-                'completed_at' => now(),
-            ]);
+            $awaitsDataPayload = in_array($command->type, ['query_users', 'query_fingerprints', 'query_face_photo'], true)
+                && $returnCode === 0;
+
+            $hasReceivedDataPayload = $awaitsDataPayload
+                && data_get($command->result, 'table') !== null;
+
+            if (! $hasReceivedDataPayload) {
+                $command->update([
+                    'status' => $awaitsDataPayload ? 'processing' : ($returnCode === 0 ? 'completed' : 'failed'),
+                    'result' => ['return_code' => $returnCode, 'payload' => $payload],
+                    'error' => $returnCode === 0 ? null : "El lector devolvió el código {$returnCode}.",
+                    'completed_at' => $awaitsDataPayload ? null : now(),
+                ]);
+            }
 
             if ($command->type === 'enroll') {
                 BiometricEnrollment::query()
@@ -147,9 +215,53 @@ class AdmsController extends Controller
                     'face_synced_at' => $returnCode === 0 ? now() : null,
                 ]);
             }
+
+            if ($command->type === 'enroll_face' && $command->student_id !== null) {
+                $command->student()->update([
+                    'face_sync_status' => $returnCode === 0 ? 'synced' : 'failed',
+                    'face_synced_at' => $returnCode === 0 ? now() : null,
+                ]);
+            }
         }
 
         return $this->plain('OK');
+    }
+
+    private function queueAutomaticAttendanceRecovery(BiometricDevice $device): void
+    {
+        if (! $device->is_active || ! in_array($device->connection_mode, ['adms', 'hybrid'], true)) {
+            return;
+        }
+
+        $intervalSeconds = max(15, (int) config('attendance.adms_recovery_interval_seconds', 60));
+
+        DB::transaction(function () use ($device, $intervalSeconds): void {
+            BiometricDevice::query()->whereKey($device->id)->lockForUpdate()->firstOrFail();
+
+            $hasOpenRecovery = $device->commands()
+                ->where('type', 'query_attendance_logs')
+                ->whereIn('status', ['pending', 'processing'])
+                ->exists();
+
+            $hasRecentRecovery = $device->commands()
+                ->where('type', 'query_attendance_logs')
+                ->where('created_at', '>=', now()->subSeconds($intervalSeconds))
+                ->exists();
+
+            if ($hasOpenRecovery || $hasRecentRecovery) {
+                return;
+            }
+
+            $device->commands()->create([
+                'type' => 'query_attendance_logs',
+                'payload' => [
+                    'start_time' => now()->subSeconds($intervalSeconds)->format('Y-m-d H:i:s'),
+                    'end_time' => now()->format('Y-m-d H:i:s'),
+                ],
+                'status' => 'pending',
+                'requested_by' => 'automatic-recovery',
+            ]);
+        });
     }
 
     private function fingerprintEnrollmentInstruction(DeviceCommand $command): ?string
@@ -166,6 +278,94 @@ class AdmsController extends Controller
         }
 
         return "ENROLL_FP PIN={$userId}\tFID={$fingerIndex}\tRETRY=3\tOVERWRITE=1";
+    }
+
+    private function faceEnrollmentInstruction(DeviceCommand $command): ?string
+    {
+        $userId = trim((string) data_get($command->payload, 'user_id'));
+
+        if ($userId === '' || preg_match('/[\s\t\r\n]/', $userId) === 1) {
+            return null;
+        }
+
+        return "ENROLL_BIO TYPE=9\tNO=0\tPIN={$userId}\tRETRY=3\tOVERWRITE=1\tMODE=1";
+    }
+
+    private function attendanceLogQueryInstruction(DeviceCommand $command): string
+    {
+        return 'DATA QUERY ATTLOG';
+    }
+
+    private function fingerprintQueryInstruction(DeviceCommand $command): ?string
+    {
+        $userId = trim((string) data_get($command->payload, 'user_id'));
+        $fingerIndex = data_get($command->payload, 'finger_index');
+
+        if ($userId === '') {
+            return 'DATA QUERY FINGERTMP';
+        }
+
+        if (preg_match('/[\s\t\r\n]/', $userId) === 1) {
+            return null;
+        }
+
+        if ($fingerIndex === null) {
+            return "DATA QUERY FINGERTMP PIN={$userId}";
+        }
+
+        $fingerIndex = filter_var(
+            $fingerIndex,
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 0, 'max_range' => 9]],
+        );
+
+        return $fingerIndex === false
+            ? null
+            : "DATA QUERY FINGERTMP PIN={$userId}\tFID={$fingerIndex}";
+    }
+
+    private function userSyncInstruction(DeviceCommand $command): ?string
+    {
+        $fields = [
+            'PIN' => data_get($command->payload, 'user_id'),
+            'Name' => data_get($command->payload, 'name', ''),
+            'Pri' => data_get($command->payload, 'privilege', 0),
+            'Passwd' => data_get($command->payload, 'password', ''),
+            'Card' => data_get($command->payload, 'card', ''),
+            'Grp' => data_get($command->payload, 'group', 1),
+            'TZ' => data_get($command->payload, 'timezone', '0000000000000000'),
+            'Verify' => data_get($command->payload, 'verify', 0),
+            'ViceCard' => data_get($command->payload, 'vice_card', ''),
+            'StartDatetime' => data_get($command->payload, 'starts_at', 0),
+            'EndDatetime' => data_get($command->payload, 'ends_at', 0),
+        ];
+
+        foreach ($fields as $field => $value) {
+            if (! is_scalar($value) || preg_match('/[\t\r\n]/', (string) $value) === 1) {
+                return null;
+            }
+
+            if ($field === 'PIN' && (trim((string) $value) === '' || preg_match('/\s/', (string) $value) === 1)) {
+                return null;
+            }
+        }
+
+        $record = collect($fields)
+            ->map(fn (mixed $value, string $field): string => "{$field}={$value}")
+            ->implode("\t");
+
+        return "DATA UPDATE USERINFO {$record}";
+    }
+
+    private function facePhotoQueryInstruction(DeviceCommand $command): ?string
+    {
+        $userId = trim((string) data_get($command->payload, 'user_id'));
+
+        if ($userId === '' || preg_match('/[\s\t\r\n]/', $userId) === 1) {
+            return null;
+        }
+
+        return "DATA QUERY USERPIC PIN={$userId}";
     }
 
     private function facePhotoInstruction(DeviceCommand $command): ?string

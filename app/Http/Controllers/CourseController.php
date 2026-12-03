@@ -39,6 +39,14 @@ class CourseController extends Controller
             ->with('success', 'Curso desactivado sin borrar estudiantes ni historial.');
     }
 
+    public function activate(Course $course): RedirectResponse
+    {
+        $course->update(['is_active' => true]);
+
+        return to_route('dashboard.admin.page', 'courses')
+            ->with('success', 'Curso activado correctamente.');
+    }
+
     /** @return array<string, mixed> */
     private function validated(Request $request, ?Course $course = null): array
     {

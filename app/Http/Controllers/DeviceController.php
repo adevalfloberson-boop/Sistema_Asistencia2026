@@ -9,6 +9,7 @@ use App\Models\Student;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -111,6 +112,17 @@ class DeviceController extends Controller
         return back()->with('success', "Sincronización de hora enviada a {$device->name}.");
     }
 
+    public function pullAttendanceLogs(BiometricDevice $device): RedirectResponse
+    {
+        $this->ensureAdministrator();
+        $this->queueCommand($device, 'query_attendance_logs', payload: [
+            'start_time' => '2000-01-01 00:00:00',
+            'end_time' => now()->format('Y-m-d H:i:s'),
+        ]);
+
+        return back()->with('success', "Solicitud de historial enviada a {$device->name}.");
+    }
+
     public function enroll(Request $request): RedirectResponse
     {
         $this->ensureAdministrator();
@@ -132,27 +144,38 @@ class DeviceController extends Controller
             return back()->withErrors(['enrollment' => 'El estudiante necesita un ID biométrico antes de registrar la huella.']);
         }
 
-        $command = $this->queueCommand($device, 'enroll', $student, [
-            'uid' => $student->id,
-            'user_id' => $student->id_lector,
-            'name' => trim("{$student->nombre} {$student->apellido}"),
-            'finger_index' => (int) $validated['finger_index'],
-        ]);
+        DB::transaction(function () use ($device, $student, $validated): void {
+            $name = trim("{$student->nombre} {$student->apellido}");
 
-        BiometricEnrollment::query()->updateOrCreate(
-            [
-                'biometric_device_id' => $device->id,
-                'student_id' => $student->id,
-                'finger_index' => $validated['finger_index'],
-            ],
-            [
-                'device_command_id' => $command->id,
+            $this->queueCommand($device, 'sync_user', $student, [
+                'uid' => $student->id,
                 'user_id' => $student->id_lector,
-                'status' => 'pending',
-                'enrolled_at' => null,
-                'error' => null,
-            ],
-        );
+                'name' => $name,
+                'privilege' => 0,
+            ]);
+
+            $command = $this->queueCommand($device, 'enroll', $student, [
+                'uid' => $student->id,
+                'user_id' => $student->id_lector,
+                'name' => $name,
+                'finger_index' => (int) $validated['finger_index'],
+            ]);
+
+            BiometricEnrollment::query()->updateOrCreate(
+                [
+                    'biometric_device_id' => $device->id,
+                    'student_id' => $student->id,
+                    'finger_index' => $validated['finger_index'],
+                ],
+                [
+                    'device_command_id' => $command->id,
+                    'user_id' => $student->id_lector,
+                    'status' => 'pending',
+                    'enrolled_at' => null,
+                    'error' => null,
+                ],
+            );
+        });
 
         return redirect()
             ->route('dashboard.admin.page', 'enrollment')
@@ -177,6 +200,59 @@ class DeviceController extends Controller
         ]);
 
         return back()->with('success', 'Verificación de plantilla enviada al lector.');
+    }
+
+    public function captureFace(Request $request): RedirectResponse
+    {
+        $this->ensureAdministrator();
+
+        $validated = $request->validate([
+            'student_id' => ['required', 'integer', 'exists:students,id'],
+            'biometric_device_id' => ['required', 'integer', 'exists:biometric_devices,id'],
+            'biometric_consent' => ['accepted'],
+        ]);
+
+        $student = Student::query()->findOrFail($validated['student_id']);
+        $device = BiometricDevice::query()->findOrFail($validated['biometric_device_id']);
+
+        if ($student->school_id !== $device->school_id) {
+            return back()->withErrors(['face_capture' => 'El estudiante y el lector deben pertenecer a la misma escuela.']);
+        }
+
+        if (! $device->is_active || ! in_array($device->connection_mode, ['adms', 'hybrid'], true)) {
+            return back()->withErrors(['face_capture' => 'El lector debe estar activo y usar ADMS para capturar el rostro.']);
+        }
+
+        if ($student->id_lector === null || $student->id_lector === '') {
+            return back()->withErrors(['face_capture' => 'El estudiante necesita un ID biométrico para registrar el rostro.']);
+        }
+
+        DB::transaction(function () use ($device, $student): void {
+            $name = trim("{$student->nombre} {$student->apellido}");
+
+            $this->queueCommand($device, 'sync_user', $student, [
+                'uid' => $student->id,
+                'user_id' => $student->id_lector,
+                'name' => $name,
+                'privilege' => 0,
+            ]);
+
+            $this->queueCommand($device, 'enroll_face', $student, [
+                'uid' => $student->id,
+                'user_id' => $student->id_lector,
+                'biometric_type' => 9,
+                'instance' => 0,
+            ]);
+
+            $student->update([
+                'face_sync_status' => 'pending',
+                'face_consent_at' => now(),
+                'face_synced_at' => null,
+            ]);
+        });
+
+        return to_route('dashboard.admin.page', 'enrollment')
+            ->with('success', "Solicitud enviada. {$student->nombre} debe mirar la cámara de {$device->name}.");
     }
 
     public function enrollFace(Request $request): RedirectResponse

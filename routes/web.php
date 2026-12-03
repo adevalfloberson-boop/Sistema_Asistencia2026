@@ -85,6 +85,7 @@ Route::middleware(['role:superadmin,admin'])->prefix('dashboard/admin')->group(f
         Route::delete('/estudiantes/{student}', [StudentController::class, 'destroy'])->name('students.destroy');
         Route::post('/cursos', [CourseController::class, 'store'])->name('courses.store');
         Route::put('/cursos/{course}', [CourseController::class, 'update'])->name('courses.update');
+        Route::patch('/cursos/{course}/activar', [CourseController::class, 'activate'])->name('courses.activate');
         Route::delete('/cursos/{course}', [CourseController::class, 'destroy'])->name('courses.destroy');
         Route::post('/docentes', [TeacherController::class, 'store'])->name('teachers.store');
         Route::put('/docentes/{teacher}', [TeacherController::class, 'update'])->name('teachers.update');
@@ -110,7 +111,9 @@ Route::middleware(['role:superadmin,admin'])->prefix('dashboard/admin')->group(f
             Route::delete('/dispositivos/{device}', [DeviceController::class, 'destroy'])->name('destroy');
             Route::post('/dispositivos/{device}/consultar', [DeviceController::class, 'inspect'])->name('inspect');
             Route::post('/dispositivos/{device}/sincronizar-hora', [DeviceController::class, 'synchronizeTime'])->name('sync-time');
+            Route::post('/dispositivos/{device}/jalar-asistencias', [DeviceController::class, 'pullAttendanceLogs'])->name('pull-attendance-logs');
             Route::post('/enrolamientos', [DeviceController::class, 'enroll'])->name('enroll');
+            Route::post('/enrolamientos/rostro/capturar', [DeviceController::class, 'captureFace'])->name('capture-face');
             Route::post('/enrolamientos/rostro', [DeviceController::class, 'enrollFace'])->name('enroll-face');
             Route::post('/enrolamientos/{enrollment}/verificar', [DeviceController::class, 'verifyEnrollment'])->name('enrollments.verify');
             Route::get('/ordenes/{command}', [DeviceController::class, 'commandStatus'])->name('commands.show');

@@ -65,6 +65,10 @@ class PublicDashboardController extends Controller
         $students = Student::query()
             ->where('school_id', $school->id)
             ->where('is_active', true)
+            ->where(function ($query): void {
+                $query->whereNull('course_id')
+                    ->orWhereHas('course', fn ($courseQuery) => $courseQuery->where('is_active', true));
+            })
             ->orderBy('curso')
             ->orderBy('nombre')
             ->orderBy('apellido')
@@ -72,6 +76,10 @@ class PublicDashboardController extends Controller
         $attendances = Attendance::query()
             ->where('school_id', $school->id)
             ->where('is_ignored', false)
+            ->whereHas('student', function ($query): void {
+                $query->whereNull('course_id')
+                    ->orWhereHas('course', fn ($courseQuery) => $courseQuery->where('is_active', true));
+            })
             ->whereDate('fecha_hora', today());
         $presentStudentIds = (clone $attendances)->where('tipo', 'Entrada')->distinct()->pluck('student_id');
         $lateStudentIds = (clone $attendances)->where('tipo', 'Entrada')->where('is_late', true)->distinct()->pluck('student_id');

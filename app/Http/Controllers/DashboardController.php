@@ -175,6 +175,17 @@ class DashboardController extends Controller
         $selectedCourse = $request?->string('course')->toString() ?: null;
         $attendanceStatus = $request?->string('attendance_status')->toString() ?: 'all';
 
+        if (in_array($activePage, ['overview', 'attendance', 'students', 'enrollment'], true)) {
+            $studentQuery->where(function ($query): void {
+                $query->whereNull('course_id')
+                    ->orWhereHas('course', fn ($courseQuery) => $courseQuery->where('is_active', true));
+            });
+            $attendanceQuery->whereHas('student', function ($query): void {
+                $query->whereNull('course_id')
+                    ->orWhereHas('course', fn ($courseQuery) => $courseQuery->where('is_active', true));
+            });
+        }
+
         if (! in_array($attendanceStatus, ['all', 'present', 'late', 'absent'], true)) {
             $attendanceStatus = 'all';
         }
@@ -720,7 +731,12 @@ class DashboardController extends Controller
         });
         $studentSummary = ['total' => 0, 'active' => 0, 'biometric' => 0, 'pending' => 0];
         if ($activePage === 'students' && ($usuario['role'] ?? null) === 'admin') {
-            $managementStudentsQuery = Student::query()->where('school_id', $lockedSchoolId);
+            $managementStudentsQuery = Student::query()
+                ->where('school_id', $lockedSchoolId)
+                ->where(function ($query): void {
+                    $query->whereNull('course_id')
+                        ->orWhereHas('course', fn ($courseQuery) => $courseQuery->where('is_active', true));
+                });
             $studentSummary = [
                 'total' => (clone $managementStudentsQuery)->count(),
                 'active' => (clone $managementStudentsQuery)->where('is_active', true)->count(),

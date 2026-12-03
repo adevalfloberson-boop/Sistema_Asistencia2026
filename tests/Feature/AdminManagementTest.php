@@ -161,6 +161,76 @@ test('parent emails are optional and validated when provided', function () {
     ])->assertSessionHasErrors('father_email');
 });
 
+test('deactivated courses are excluded from current summaries and student management', function () {
+    $admin = User::factory()->create([
+        'school_id' => $this->school->id,
+        'role' => 'admin',
+    ]);
+    $activeCourse = Course::factory()->create([
+        'school_id' => $this->school->id,
+        'name' => 'Curso Activo',
+        'is_active' => true,
+    ]);
+    $inactiveCourse = Course::factory()->create([
+        'school_id' => $this->school->id,
+        'name' => 'Curso Archivado',
+        'is_active' => false,
+    ]);
+    Student::query()->create([
+        'school_id' => $this->school->id,
+        'course_id' => $activeCourse->id,
+        'matricula' => 'ACTIVO-001',
+        'nombre' => 'Estudiante',
+        'apellido' => 'Activo',
+        'curso' => $activeCourse->name,
+        'id_lector' => 'ACTIVE-1',
+    ]);
+    Student::query()->create([
+        'school_id' => $this->school->id,
+        'course_id' => $inactiveCourse->id,
+        'matricula' => 'ARCHIVADO-001',
+        'nombre' => 'Estudiante',
+        'apellido' => 'Archivado',
+        'curso' => $inactiveCourse->name,
+        'id_lector' => 'ARCHIVED-1',
+    ]);
+    $session = ['user' => [
+        'id' => $admin->id,
+        'username' => $admin->username,
+        'role' => 'admin',
+        'school_id' => $this->school->id,
+        'institution_code' => $this->school->code,
+    ]];
+
+    $this->withSession($session)
+        ->get(route('dashboard.admin.page', 'students'))
+        ->assertOk()
+        ->assertViewHas('studentSummary', fn (array $summary): bool => $summary['total'] === 1)
+        ->assertSee('Estudiante Activo')
+        ->assertDontSee('Estudiante Archivado');
+
+    $this->withSession($session)
+        ->get(route('dashboard.admin'))
+        ->assertOk()
+        ->assertViewHas('resumen', fn (array $summary): bool => $summary['total_estudiantes'] === 1)
+        ->assertSee('Curso Activo')
+        ->assertDontSee('Curso Archivado');
+});
+
+test('administrator can reactivate a course without changing its students', function () {
+    $course = Course::factory()->create([
+        'school_id' => $this->school->id,
+        'is_active' => false,
+    ]);
+
+    $this->withSession($this->session)
+        ->patch(route('courses.activate', $course))
+        ->assertRedirect(route('dashboard.admin.page', 'courses'))
+        ->assertSessionHas('success', 'Curso activado correctamente.');
+
+    expect($course->fresh()->is_active)->toBeTrue();
+});
+
 test('administrator can add and replace a student profile photo', function () {
     Storage::fake('public');
     $course = Course::factory()->create(['school_id' => $this->school->id]);

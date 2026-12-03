@@ -79,6 +79,27 @@ test('administrator can add an adms device using its serial number without local
     ]);
 });
 
+test('administrator can request all attendance logs from an adms device', function () {
+    $school = School::query()->create(['code' => 'PULL001', 'name' => 'Escuela Historial']);
+    $device = BiometricDevice::query()->create([
+        'school_id' => $school->id,
+        'key' => 'lector-historial',
+        'name' => 'Lector Historial',
+        'serial_number' => 'PULL-001',
+        'connection_mode' => 'adms',
+    ]);
+
+    $this->withSession(administratorSession())
+        ->post(route('devices.pull-attendance-logs', $device))
+        ->assertRedirect();
+
+    $this->assertDatabaseHas('device_commands', [
+        'biometric_device_id' => $device->id,
+        'type' => 'query_attendance_logs',
+        'status' => 'pending',
+    ]);
+});
+
 test('administrator can delete a biometric device', function () {
     $school = School::query()->create([
         'code' => 'DELETE001',
@@ -99,7 +120,7 @@ test('administrator can delete a biometric device', function () {
     $this->assertModelMissing($device);
 });
 
-test('administrator can queue fingerprint enrollment without interrupting attendance', function () {
+test('administrator can create the reader user before queuing fingerprint enrollment', function () {
     $school = School::query()->create([
         'code' => 'INST001',
         'name' => 'Escuela Primaria Central',
@@ -127,7 +148,21 @@ test('administrator can queue fingerprint enrollment without interrupting attend
     ]);
 
     $response->assertRedirect(route('dashboard.admin.page', 'enrollment'));
-    expect(DeviceCommand::query()->where('type', 'enroll')->where('status', 'pending')->exists())->toBeTrue();
+    $commands = DeviceCommand::query()->orderBy('id')->get();
+
+    expect($commands)->toHaveCount(2)
+        ->and($commands[0]->type)->toBe('sync_user')
+        ->and($commands[0]->payload)->toMatchArray([
+            'user_id' => '1001',
+            'name' => 'Ana Pérez',
+            'privilege' => 0,
+        ])
+        ->and($commands[1]->type)->toBe('enroll')
+        ->and($commands[1]->payload)->toMatchArray([
+            'user_id' => '1001',
+            'finger_index' => 1,
+        ])
+        ->and($commands[1]->status)->toBe('pending');
     expect(BiometricEnrollment::query()->where([
         'student_id' => $student->id,
         'biometric_device_id' => $device->id,
@@ -173,6 +208,45 @@ test('administrator can privately store and queue a visible face photo', functio
         'type' => 'sync_face',
         'status' => 'pending',
     ]);
+});
+
+test('administrator can create the reader user before requesting face capture', function () {
+    $school = School::query()->create(['code' => 'CAPTURE001', 'name' => 'Escuela Captura Facial']);
+    $device = BiometricDevice::query()->create([
+        'school_id' => $school->id,
+        'key' => 'face-capture-reader',
+        'name' => 'Lector facial',
+        'serial_number' => 'FACE-CAPTURE-001',
+        'connection_mode' => 'adms',
+        'is_active' => true,
+    ]);
+    $student = Student::query()->create([
+        'school_id' => $school->id,
+        'matricula' => 'FACE-CAPTURE-STUDENT-001',
+        'nombre' => 'Mario',
+        'apellido' => 'Reyes',
+        'curso' => '3º A',
+        'id_lector' => '603',
+    ]);
+
+    $this->withSession(administratorSession())->post(route('devices.capture-face'), [
+        'student_id' => $student->id,
+        'biometric_device_id' => $device->id,
+        'biometric_consent' => '1',
+    ])->assertRedirect(route('dashboard.admin.page', 'enrollment'));
+
+    $commands = DeviceCommand::query()->orderBy('id')->get();
+    expect($commands)->toHaveCount(2)
+        ->and($commands[0]->type)->toBe('sync_user')
+        ->and($commands[0]->payload['user_id'])->toBe('603')
+        ->and($commands[1]->type)->toBe('enroll_face')
+        ->and($commands[1]->payload)->toMatchArray([
+            'user_id' => '603',
+            'biometric_type' => 9,
+            'instance' => 0,
+        ])
+        ->and($student->fresh()->face_sync_status)->toBe('pending')
+        ->and($student->fresh()->face_consent_at)->not->toBeNull();
 });
 
 test('non administrator cannot change biometric devices', function () {

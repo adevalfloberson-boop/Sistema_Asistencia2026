@@ -22,8 +22,17 @@
 
                 <div class="p-5 sm:p-7" data-person-search-panel>
                     <label class="block text-xs font-black uppercase tracking-wider text-slate-500" for="biometric-person-search">Buscar estudiante o persona</label>
-                    <div class="relative mt-2"><svg class="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-4.35-4.35M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg><input id="biometric-person-search" class="w-full rounded-2xl border border-stone-200 bg-stone-50 py-3.5 pl-12 pr-4 text-sm font-semibold outline-none transition focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 dark:border-slate-700 dark:bg-slate-950" data-biometric-person-search placeholder="Nombre, matrícula o ID biométrico..." autocomplete="off"></div>
-                    <p class="mt-2 text-xs text-slate-400">Escribe al menos dos caracteres para buscar.</p>
+                    <div class="mt-2 grid gap-3 sm:grid-cols-[minmax(0,1fr)_16rem]">
+                        <div class="relative"><svg class="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-4.35-4.35M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg><input id="biometric-person-search" class="w-full rounded-2xl border border-stone-200 bg-stone-50 py-3.5 pl-12 pr-4 text-sm font-semibold outline-none transition focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 dark:border-slate-700 dark:bg-slate-950" data-biometric-person-search placeholder="Nombre, matrícula o ID biométrico..." autocomplete="off"></div>
+                        <label class="sr-only" for="biometric-course-filter">Filtrar por curso</label>
+                        <select id="biometric-course-filter" class="w-full rounded-2xl border border-stone-200 bg-stone-50 px-4 py-3.5 text-sm font-bold outline-none transition focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 dark:border-slate-700 dark:bg-slate-950" data-biometric-course-filter>
+                            <option value="">Todos los cursos</option>
+                            @foreach ($students->pluck('curso')->filter()->unique()->sort()->values() as $course)
+                                <option value="{{ Str::lower($course) }}">{{ $course }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <p class="mt-2 text-xs text-slate-400">Selecciona un curso para ver su lista completa o escribe al menos dos caracteres.</p>
                     <div class="mt-4 hidden max-h-80 space-y-2 overflow-y-auto" data-biometric-person-results>
                         @foreach ($students as $student)
                             @php($registeredFingers = $student->enrollments->where('status', 'enrolled')->pluck('finger_index')->unique()->sort()->values()->join(','))
@@ -45,7 +54,7 @@
                 <div class="border-b border-stone-100 px-5 py-5 sm:px-7 dark:border-slate-800"><div class="flex items-center gap-3"><span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-teal-100 text-sm font-black text-teal-700 dark:bg-teal-400/10 dark:text-teal-300">2</span><div><p class="text-[11px] font-black uppercase tracking-[.18em] text-teal-600 dark:text-teal-400">Biometría</p><h2 class="mt-0.5 text-lg font-black">¿Qué deseas registrar?</h2></div></div></div>
                 <div class="grid gap-4 p-5 sm:grid-cols-2 sm:p-7">
                     <button class="group rounded-2xl border-2 border-stone-200 p-5 text-left transition hover:border-teal-500 hover:bg-teal-50/50 dark:border-slate-700 dark:hover:border-teal-600 dark:hover:bg-teal-950/20" type="button" data-biometric-choice="fingerprint"><span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-teal-100 text-2xl dark:bg-teal-400/10">☝</span><strong class="mt-5 block text-base font-black">Huella digital</strong><span class="mt-2 block text-sm leading-6 text-slate-500">Registra un dedo en uno de los lectores biométricos disponibles.</span><span class="mt-5 inline-flex text-xs font-black text-teal-700 dark:text-teal-300">Registrar huella →</span></button>
-                    <button class="group rounded-2xl border-2 border-stone-200 p-5 text-left transition hover:border-amber-400 hover:bg-amber-50/60 dark:border-slate-700 dark:hover:border-amber-500 dark:hover:bg-amber-950/15" type="button" data-biometric-choice="face"><span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-2xl dark:bg-amber-400/10">◎</span><strong class="mt-5 block text-base font-black">Reconocimiento facial</strong><span class="mt-2 block text-sm leading-6 text-slate-500">Guarda una fotografía JPG y sincronízala con un lector ADMS.</span><span class="mt-5 inline-flex text-xs font-black text-amber-700 dark:text-amber-300">Registrar rostro →</span></button>
+                    <button class="group rounded-2xl border-2 border-stone-200 p-5 text-left transition hover:border-amber-400 hover:bg-amber-50/60 dark:border-slate-700 dark:hover:border-amber-500 dark:hover:bg-amber-950/15" type="button" data-biometric-choice="face"><span class="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-2xl dark:bg-amber-400/10">◎</span><strong class="mt-5 block text-base font-black">Reconocimiento facial</strong><span class="mt-2 block text-sm leading-6 text-slate-500">Activa la cámara del lector o envía una fotografía JPG como alternativa.</span><span class="mt-5 inline-flex text-xs font-black text-amber-700 dark:text-amber-300">Registrar rostro →</span></button>
                 </div>
             </article>
 
@@ -66,11 +75,26 @@
                     @csrf
                     <select class="sr-only" name="student_id" required data-biometric-student-select><option value="">Seleccionar estudiante</option>@foreach ($students as $student)<option value="{{ $student->id }}">{{ $student->nombre }} {{ $student->apellido }}</option>@endforeach</select>
                     <div class="rounded-2xl bg-stone-50 p-4 dark:bg-slate-950"><p class="text-[10px] font-black uppercase tracking-wider text-slate-400">Persona</p><p class="mt-1 font-black" data-form-person-name></p></div>
+                    <div class="rounded-2xl border border-amber-200 bg-amber-50/60 p-5 dark:border-amber-900 dark:bg-amber-950/20">
+                        <p class="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-300">Captura directa recomendada</p>
+                        <p class="mt-2 text-sm font-black">El lector activará su cámara y pedirá a la persona que coloque el rostro.</p>
+                        <p class="mt-1 text-xs leading-5 text-slate-500">Usará el mismo ID biométrico asociado a sus huellas.</p>
+                    </div>
+                    <div class="grid gap-3 rounded-2xl border border-stone-200 p-4 dark:border-slate-700">
+                        <label class="block text-xs font-black uppercase tracking-wider text-slate-500">Lector para captura<select class="mt-2 w-full rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-950" name="biometric_device_id" required form="remote-face-capture"><option value="">Seleccionar lector ADMS</option>@foreach ($devices->where('is_active', true)->whereIn('connection_mode', ['adms', 'hybrid']) as $device)<option value="{{ $device->id }}">{{ $device->name }} · {{ $statusMeta[$device->connectionStatus()][0] }}</option>@endforeach</select></label>
+                        <label class="flex items-start gap-3 text-xs leading-5 text-slate-600 dark:text-slate-300"><input class="mt-1 h-4 w-4 accent-teal-600" type="checkbox" name="biometric_consent" value="1" required form="remote-face-capture"><span>Confirmo que tengo autorización para registrar esta biometría facial.</span></label>
+                        <button class="flex w-full items-center justify-center rounded-xl bg-teal-700 px-4 py-3.5 text-sm font-black text-white hover:bg-teal-600" type="submit" form="remote-face-capture">Capturar rostro en el lector</button>
+                    </div>
+                    <div class="flex items-center gap-3 text-[10px] font-black uppercase tracking-[.16em] text-slate-400"><span class="h-px flex-1 bg-stone-200 dark:bg-slate-700"></span>Alternativa por fotografía<span class="h-px flex-1 bg-stone-200 dark:bg-slate-700"></span></div>
                     <label class="block text-xs font-black uppercase tracking-wider text-slate-500">Lector<select class="mt-2 w-full rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-950" name="biometric_device_id" required><option value="">Seleccionar lector ADMS</option>@foreach ($devices->where('is_active', true)->whereIn('connection_mode', ['adms', 'hybrid']) as $device)<option value="{{ $device->id }}">{{ $device->name }} · {{ $statusMeta[$device->connectionStatus()][0] }}</option>@endforeach</select></label>
                     <label class="block text-xs font-black uppercase tracking-wider text-slate-500">Fotografía JPG<input class="mt-2 block w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-3 text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-teal-700 file:px-3 file:py-2 file:font-bold file:text-white dark:border-slate-700 dark:bg-slate-950" type="file" name="face_photo" accept="image/jpeg" capture="user" required data-face-photo></label>
                     <div class="hidden overflow-hidden rounded-2xl border border-stone-200 bg-stone-50 p-3 dark:border-slate-700 dark:bg-slate-950" data-face-preview-panel><img class="mx-auto max-h-64 rounded-xl object-contain" alt="Vista previa de la fotografía seleccionada" data-face-preview></div>
                     <label class="flex items-start gap-3 rounded-2xl border border-stone-200 p-4 text-xs leading-5 text-slate-600 dark:border-slate-700 dark:text-slate-300"><input class="mt-1 h-4 w-4 accent-teal-600" type="checkbox" name="biometric_consent" value="1" required><span>Confirmo que tengo autorización para registrar y procesar esta fotografía biométrica.</span></label>
                     <button class="flex w-full items-center justify-center rounded-xl bg-amber-300 px-4 py-3.5 text-sm font-black text-teal-950 shadow-lg shadow-amber-900/10 hover:bg-amber-200" type="submit">Guardar y sincronizar rostro</button>
+                </form>
+                <form id="remote-face-capture" action="{{ route('devices.capture-face') }}" method="POST">
+                    @csrf
+                    <select class="sr-only" name="student_id" required data-biometric-student-select><option value="">Seleccionar estudiante</option>@foreach ($students as $student)<option value="{{ $student->id }}">{{ $student->nombre }} {{ $student->apellido }}</option>@endforeach</select>
                 </form>
             </article>
         </div>

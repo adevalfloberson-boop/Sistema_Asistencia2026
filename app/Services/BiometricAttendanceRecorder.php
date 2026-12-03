@@ -8,6 +8,7 @@ use App\Models\EarlyDepartureAuthorization;
 use App\Models\SchoolScheduleException;
 use App\Models\Student;
 use Carbon\Carbon;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -33,70 +34,83 @@ class BiometricAttendanceRecorder
      */
     public function record(Student $student, ?BiometricDevice $device, array $event): array
     {
-        $result = DB::transaction(function () use ($student, $device, $event): array {
-            $eventKey = $event['event_key'] ?? null;
-            $recordedAt = in_array(($event['event_source'] ?? 'live'), ['history', 'adms'], true) && isset($event['event_timestamp'])
-                ? Carbon::parse($event['event_timestamp'])
-                : now();
+        $eventKey = $event['event_key'] ?? null;
 
-            if ($eventKey !== null) {
-                $existing = Attendance::query()->where('device_event_key', $eventKey)->first();
+        try {
+            $result = DB::transaction(function () use ($student, $device, $event, $eventKey): array {
+                $recordedAt = in_array(($event['event_source'] ?? 'live'), ['history', 'adms'], true) && isset($event['event_timestamp'])
+                    ? Carbon::parse($event['event_timestamp'])
+                    : now();
 
-                if ($existing !== null) {
-                    return $this->result($existing, false);
+                if ($eventKey !== null) {
+                    $existing = Attendance::query()->where('device_event_key', $eventKey)->first();
+
+                    if ($existing !== null) {
+                        return $this->result($existing, false);
+                    }
+
+                    $legacyMatch = Attendance::query()
+                        ->where('student_id', $student->id)
+                        ->where('fecha_hora', $recordedAt)
+                        ->when(
+                            $device !== null,
+                            fn ($query) => $query->where(function ($deviceQuery) use ($device): void {
+                                $deviceQuery->where('biometric_device_id', $device->id)
+                                    ->orWhere('reader_key', $device->key);
+                            }),
+                            fn ($query) => $query->where('reader_key', $event['reader_key'] ?? null),
+                        )
+                        ->first();
+
+                    if ($legacyMatch !== null) {
+                        $legacyMatch->update([
+                            'device_event_key' => $eventKey,
+                            'received_at' => $legacyMatch->received_at ?? now(),
+                        ]);
+
+                        return $this->result($legacyMatch->fresh(), false);
+                    }
                 }
 
-                $legacyMatch = Attendance::query()
-                    ->where('student_id', $student->id)
-                    ->where('fecha_hora', $recordedAt)
-                    ->when(
-                        $device !== null,
-                        fn ($query) => $query->where(function ($deviceQuery) use ($device): void {
-                            $deviceQuery->where('biometric_device_id', $device->id)
-                                ->orWhere('reader_key', $device->key);
-                        }),
-                        fn ($query) => $query->where('reader_key', $event['reader_key'] ?? null),
-                    )
-                    ->first();
+                $attendance = Attendance::query()->create([
+                    'school_id' => $device?->school_id ?? $student->school_id,
+                    'biometric_device_id' => $device?->id,
+                    'student_id' => $student->id,
+                    'matricula' => $student->matricula,
+                    'id_lector' => $student->id_lector,
+                    'reader_key' => $event['reader_key'] ?? $device?->key,
+                    'reader_name' => $event['reader_name'] ?? $device?->name,
+                    'reader_school' => $event['reader_school'] ?? $device?->school?->name,
+                    'reader_mac' => $event['reader_mac'] ?? $device?->mac_address,
+                    'reader_ip' => $event['reader_ip'] ?? $device?->ip_address,
+                    'device_event_key' => $eventKey,
+                    'sync_source' => $event['event_source'] ?? 'live',
+                    'device_status' => $event['device_status'] ?? null,
+                    'device_punch' => $event['device_punch'] ?? null,
+                    'fecha_hora' => $recordedAt,
+                    'received_at' => now(),
+                    'curso' => $student->curso,
+                    'estado' => 'Entrada',
+                    'tipo' => 'Entrada',
+                    'is_ignored' => false,
+                    'ignored_reason' => null,
+                ]);
 
-                if ($legacyMatch !== null) {
-                    $legacyMatch->update([
-                        'device_event_key' => $eventKey,
-                        'received_at' => $legacyMatch->received_at ?? now(),
-                    ]);
+                $this->rebuildStudentDay($student, $recordedAt);
 
-                    return $this->result($legacyMatch->fresh(), false);
-                }
+                return $this->result($attendance->fresh(), true);
+            });
+        } catch (QueryException $exception) {
+            $attendance = $eventKey !== null && $exception->getCode() === '23505'
+                ? Attendance::query()->where('device_event_key', $eventKey)->first()
+                : null;
+
+            if ($attendance === null) {
+                throw $exception;
             }
 
-            $attendance = Attendance::query()->create([
-                'school_id' => $device?->school_id ?? $student->school_id,
-                'biometric_device_id' => $device?->id,
-                'student_id' => $student->id,
-                'matricula' => $student->matricula,
-                'id_lector' => $student->id_lector,
-                'reader_key' => $event['reader_key'] ?? $device?->key,
-                'reader_name' => $event['reader_name'] ?? $device?->name,
-                'reader_school' => $event['reader_school'] ?? $device?->school?->name,
-                'reader_mac' => $event['reader_mac'] ?? $device?->mac_address,
-                'reader_ip' => $event['reader_ip'] ?? $device?->ip_address,
-                'device_event_key' => $eventKey,
-                'sync_source' => $event['event_source'] ?? 'live',
-                'device_status' => $event['device_status'] ?? null,
-                'device_punch' => $event['device_punch'] ?? null,
-                'fecha_hora' => $recordedAt,
-                'received_at' => now(),
-                'curso' => $student->curso,
-                'estado' => 'Entrada',
-                'tipo' => 'Entrada',
-                'is_ignored' => false,
-                'ignored_reason' => null,
-            ]);
-
-            $this->rebuildStudentDay($student, $recordedAt);
-
-            return $this->result($attendance->fresh(), true);
-        });
+            $result = $this->result($attendance, false);
+        }
 
         if ($result['created'] && ! $result['ignored'] && ($event['event_source'] ?? 'live') !== 'history') {
             try {
@@ -145,7 +159,11 @@ class BiometricAttendanceRecorder
                 }
 
                 $isLate = $type === 'Entrada' && $this->isLate($attendance->fecha_hora, $schedule?->attendance_entry_time, $schedule?->attendance_late_grace_minutes);
-                $isEarlyDeparture = $type === 'Salida' && $this->isBeforeExitTime($attendance->fecha_hora, $exitTime);
+                $isEarlyDeparture = $type === 'Salida' && $this->isBeforeExitWindow(
+                    $attendance->fecha_hora,
+                    $exitTime,
+                    15,
+                );
 
                 if ($isEarlyDeparture && $attendance->sync_source !== 'history') {
                     $authorization = EarlyDepartureAuthorization::query()
@@ -204,13 +222,14 @@ class BiometricAttendanceRecorder
         return $recordedAt->greaterThan($limit);
     }
 
-    private function isBeforeExitTime(Carbon $recordedAt, mixed $exitTime): bool
+    private function isBeforeExitWindow(Carbon $recordedAt, mixed $exitTime, mixed $graceMinutes): bool
     {
         if ($exitTime === null) {
             return false;
         }
 
-        $limit = Carbon::parse($recordedAt->toDateString().' '.Carbon::parse($exitTime)->format('H:i:s'));
+        $limit = Carbon::parse($recordedAt->toDateString().' '.Carbon::parse($exitTime)->format('H:i:s'))
+            ->subMinutes((int) $graceMinutes);
 
         return $recordedAt->lessThan($limit);
     }

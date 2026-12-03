@@ -3,8 +3,9 @@ const applyTheme = (theme) => {
     document.documentElement.style.colorScheme = theme;
 };
 
+const fixedTheme = document.documentElement.dataset.fixedTheme;
 const storedTheme = localStorage.getItem('school-panel-theme');
-applyTheme(storedTheme ?? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+applyTheme(fixedTheme ?? storedTheme ?? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 
 document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-theme-toggle]').forEach((button) => {
@@ -108,6 +109,30 @@ document.addEventListener('DOMContentLoaded', () => {
         ];
         let selectedPerson = null;
         let previewUrl = null;
+        const personSearch = root.querySelector('[data-biometric-person-search]');
+        const courseFilter = root.querySelector('[data-biometric-course-filter]');
+
+        const applyPersonFilters = () => {
+            const query = personSearch.value.trim().toLocaleLowerCase();
+            const course = courseFilter.value;
+            const results = root.querySelector('[data-biometric-person-results]');
+            const hasFilter = query.length >= 2 || course !== '';
+            let visibleResults = 0;
+
+            results.classList.toggle('hidden', ! hasFilter);
+            root.querySelectorAll('[data-biometric-person-option]').forEach((option) => {
+                const matchesQuery = query.length < 2 || option.dataset.studentSearch.includes(query);
+                const matchesCourse = course === '' || option.dataset.studentCourse.toLocaleLowerCase() === course;
+                const isVisible = hasFilter && visibleResults < 50 && matchesQuery && matchesCourse;
+
+                option.classList.toggle('hidden', ! isVisible);
+                option.classList.toggle('flex', isVisible);
+                visibleResults += isVisible ? 1 : 0;
+            });
+            root.querySelector('[data-biometric-person-empty]').classList.toggle('hidden', ! hasFilter || visibleResults > 0);
+            sessionStorage.setItem('biometric-enrollment-search', personSearch.value);
+            sessionStorage.setItem('biometric-enrollment-course', course);
+        };
 
         const setStep = (activeStep) => {
             const steps = ['person', 'biometry', 'capture'];
@@ -210,22 +235,8 @@ document.addEventListener('DOMContentLoaded', () => {
             setStep('capture');
         };
 
-        root.querySelector('[data-biometric-person-search]').addEventListener('input', (event) => {
-            const query = event.target.value.trim().toLocaleLowerCase();
-            const results = root.querySelector('[data-biometric-person-results]');
-            let visibleResults = 0;
-
-            results.classList.toggle('hidden', query.length < 2);
-            root.querySelectorAll('[data-biometric-person-option]').forEach((option) => {
-                const isVisible = query.length >= 2
-                    && visibleResults < 8
-                    && option.dataset.studentSearch.includes(query);
-                option.classList.toggle('hidden', ! isVisible);
-                option.classList.toggle('flex', isVisible);
-                visibleResults += isVisible ? 1 : 0;
-            });
-            root.querySelector('[data-biometric-person-empty]').classList.toggle('hidden', query.length < 2 || visibleResults > 0);
-        });
+        personSearch.addEventListener('input', applyPersonFilters);
+        courseFilter.addEventListener('change', applyPersonFilters);
 
         root.addEventListener('click', (event) => {
             const personOption = event.target.closest('[data-biometric-person-option]');
@@ -243,7 +254,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 root.querySelector('[data-biometry-choice-panel]').classList.add('hidden');
                 root.querySelector('[data-capture-panel]').classList.add('hidden');
                 root.querySelector('[data-person-search-panel]').classList.remove('hidden');
-                root.querySelector('[data-biometric-person-search]').focus();
+                applyPersonFilters();
+                personSearch.focus();
                 setStep('person');
             }
 
@@ -290,6 +302,13 @@ document.addEventListener('DOMContentLoaded', () => {
             preview.src = previewUrl;
             panel.classList.remove('hidden');
         });
+
+        personSearch.value = sessionStorage.getItem('biometric-enrollment-search') ?? '';
+        const storedCourse = sessionStorage.getItem('biometric-enrollment-course') ?? '';
+        courseFilter.value = Array.from(courseFilter.options).some((option) => option.value === storedCourse)
+            ? storedCourse
+            : '';
+        applyPersonFilters();
 
         const storedPersonId = sessionStorage.getItem('biometric-enrollment-person');
         const storedPersonOption = storedPersonId
