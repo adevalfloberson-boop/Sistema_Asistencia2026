@@ -92,6 +92,32 @@ test('guardian dashboard only exposes linked students', function () {
     $this->withSession($session)->get(route('families.children.show', $otherStudent))->assertNotFound();
 });
 
+test('guardian dashboard automatically links active students sharing the parent email', function () {
+    $guardian = Guardian::factory()->create(['email' => 'padre@example.com']);
+    $guardian->students()->attach($this->student->id, ['relationship' => 'father']);
+    $sibling = Student::query()->create([
+        'school_id' => $this->school->id,
+        'course_id' => $this->course->id,
+        'matricula' => 'FAM-003',
+        'nombre' => 'Pedro Luis',
+        'apellido' => 'Pérez',
+        'curso' => $this->course->name,
+        'id_lector' => 'FAM-503',
+        'father_email' => 'PADRE@example.com',
+        'is_active' => true,
+    ]);
+
+    $session = ['guardian' => ['id' => $guardian->id, 'name' => $guardian->name, 'email' => $guardian->email]];
+
+    $this->withSession($session)->get(route('families.dashboard'))
+        ->assertOk()
+        ->assertSee('María Elena Pérez')
+        ->assertSee('Pedro Luis Pérez');
+
+    expect($guardian->students()->whereKey($sibling->id)->exists())->toBeTrue()
+        ->and($guardian->students()->whereKey($sibling->id)->firstOrFail()->pivot->relationship)->toBe('father');
+});
+
 test('login creates a one year remembered device token and logout revokes it', function () {
     $guardian = Guardian::factory()->create([
         'email' => 'padre@example.com',

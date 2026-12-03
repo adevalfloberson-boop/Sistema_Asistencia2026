@@ -5,17 +5,22 @@ namespace App\Http\Controllers;
 use App\Models\Guardian;
 use App\Models\Student;
 use App\Services\GuardianAttendanceService;
+use App\Services\GuardianStudentSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
 class FamilyDashboardController extends Controller
 {
-    public function __construct(private readonly GuardianAttendanceService $attendanceService) {}
+    public function __construct(
+        private readonly GuardianAttendanceService $attendanceService,
+        private readonly GuardianStudentSyncService $studentSyncService,
+    ) {}
 
     public function index(Request $request): View
     {
         $guardian = $this->guardian($request);
+        $this->studentSyncService->sync($guardian);
         $students = $guardian->students()
             ->with(['school', 'course'])
             ->where('students.is_active', true)
