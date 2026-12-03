@@ -45,6 +45,7 @@ Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 Route::prefix('familias')->name('families.')->group(function (): void {
     Route::get('/', fn () => view('families.welcome'))->name('home');
+    Route::get('/descargar', fn () => view('families.welcome'))->name('download');
     Route::get('/registro', [FamilyAuthController::class, 'showRegistration'])->name('register');
     Route::post('/registro', [FamilyAuthController::class, 'register'])->middleware('throttle:10,1')->name('register.store');
     Route::get('/login', [FamilyAuthController::class, 'showLogin'])->name('login');

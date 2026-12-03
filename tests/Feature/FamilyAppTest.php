@@ -31,6 +31,11 @@ test('family landing starts with installation before registration', function () 
         ->assertOk()
         ->assertSee('Instalar aplicación')
         ->assertSee('Continuar al registro');
+
+    $this->get(route('families.download'))
+        ->assertOk()
+        ->assertSee('Descarga la aplicación')
+        ->assertSee('Instalar aplicación');
 });
 
 test('parent registers immediately with email and child name', function () {
