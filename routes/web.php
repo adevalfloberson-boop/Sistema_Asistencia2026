@@ -11,6 +11,8 @@ use App\Http\Controllers\CourseController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DeviceController;
 use App\Http\Controllers\EarlyDepartureLinkController;
+use App\Http\Controllers\FamilyAuthController;
+use App\Http\Controllers\FamilyDashboardController;
 use App\Http\Controllers\GuardianPortalController;
 use App\Http\Controllers\InternshipScheduleController;
 use App\Http\Controllers\PublicDashboardController;
@@ -40,6 +42,23 @@ Route::get('/', fn (): RedirectResponse => to_route('login'));
 Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1')->name('login.attempt');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+
+Route::prefix('familias')->name('families.')->group(function (): void {
+    Route::get('/', fn () => view('families.welcome'))->name('home');
+    Route::get('/registro', [FamilyAuthController::class, 'showRegistration'])->name('register');
+    Route::post('/registro', [FamilyAuthController::class, 'register'])->middleware('throttle:10,1')->name('register.store');
+    Route::get('/login', [FamilyAuthController::class, 'showLogin'])->name('login');
+    Route::post('/login', [FamilyAuthController::class, 'login'])->middleware('throttle:10,1')->name('login.attempt');
+    Route::get('/offline', fn () => view('families.offline'))->name('offline');
+    Route::get('/manifest.webmanifest', [FamilyDashboardController::class, 'manifest'])->name('manifest');
+
+    Route::middleware('guardian')->group(function (): void {
+        Route::get('/app', [FamilyDashboardController::class, 'index'])->name('dashboard');
+        Route::get('/hijos/{student}', [FamilyDashboardController::class, 'show'])->name('children.show');
+        Route::get('/hijos/{student}/actividad', [FamilyDashboardController::class, 'activity'])->middleware('throttle:120,1')->name('children.activity');
+        Route::post('/logout', [FamilyAuthController::class, 'logout'])->name('logout');
+    });
+});
 
 Route::post('/api/asistencia', [DashboardController::class, 'registrarAsistencia'])->name('api.asistencia');
 Route::get('/vista-asistencia/{token}', [PublicDashboardController::class, 'show'])->middleware('throttle:120,1')->name('public.dashboard.show');

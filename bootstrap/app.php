@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AuthenticateGuardian;
 use App\Http\Middleware\EnsureSchoolAdministration;
 use App\Http\Middleware\EnsureSessionRole;
 use Illuminate\Foundation\Application;
@@ -24,6 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'role' => EnsureSessionRole::class,
             'school-administration' => EnsureSchoolAdministration::class,
+            'guardian' => AuthenticateGuardian::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
