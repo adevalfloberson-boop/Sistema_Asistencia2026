@@ -47,9 +47,9 @@ Route::prefix('familias')->name('families.')->group(function (): void {
     Route::get('/', fn () => view('families.welcome'))->name('home');
     Route::get('/descargar', fn () => view('families.welcome'))->name('download');
     Route::get('/registro', [FamilyAuthController::class, 'showRegistration'])->name('register');
-    Route::post('/registro', [FamilyAuthController::class, 'register'])->middleware('throttle:10,1')->name('register.store');
+    Route::post('/registro', [FamilyAuthController::class, 'register'])->middleware('throttle:families-registration')->name('register.store');
     Route::get('/login', [FamilyAuthController::class, 'showLogin'])->name('login');
-    Route::post('/login', [FamilyAuthController::class, 'login'])->middleware('throttle:10,1')->name('login.attempt');
+    Route::post('/login', [FamilyAuthController::class, 'login'])->middleware('throttle:families-login')->name('login.attempt');
     Route::get('/offline', fn () => view('families.offline'))->name('offline');
     Route::get('/manifest.webmanifest', [FamilyDashboardController::class, 'manifest'])->name('manifest');
 

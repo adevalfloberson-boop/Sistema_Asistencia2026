@@ -142,3 +142,25 @@ test('family routes redirect guests to their own login', function () {
 
     $response->assertRedirect(route('families.login'));
 });
+
+test('family registration and login use separate rate limits', function () {
+    foreach (range(1, 10) as $attempt) {
+        $this->post(route('families.login.attempt'), [
+            'email' => 'padre@example.com',
+            'password' => "incorrecta-{$attempt}",
+        ])->assertRedirect();
+    }
+
+    $this->post(route('families.login.attempt'), [
+        'email' => 'padre@example.com',
+        'password' => 'incorrecta-11',
+    ])->assertStatus(429);
+
+    $this->post(route('families.register.store'), [
+        'guardian_name' => 'Juan Pérez',
+        'email' => 'padre@example.com',
+        'student_name' => 'María Elena Pérez',
+        'password' => 'clave-segura-2026',
+        'password_confirmation' => 'clave-segura-2026',
+    ])->assertRedirect(route('families.dashboard'));
+});
