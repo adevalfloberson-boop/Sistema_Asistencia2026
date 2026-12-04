@@ -2,6 +2,7 @@
 
 use App\Models\Course;
 use App\Models\Guardian;
+use App\Models\GuardianDeviceToken;
 use App\Models\School;
 use App\Models\Student;
 use App\Services\GuardianSessionService;
@@ -118,7 +119,7 @@ test('guardian dashboard automatically links active students sharing the parent 
         ->and($guardian->students()->whereKey($sibling->id)->firstOrFail()->pivot->relationship)->toBe('father');
 });
 
-test('login creates a one year remembered device token and logout revokes it', function () {
+test('login creates a persistent remembered device token and logout revokes it', function () {
     $guardian = Guardian::factory()->create([
         'email' => 'padre@example.com',
         'password' => 'clave-segura-2026',
@@ -131,10 +132,46 @@ test('login creates a one year remembered device token and logout revokes it', f
     ]);
 
     $response->assertRedirect(route('families.dashboard'))->assertCookie(GuardianSessionService::COOKIE_NAME);
-    expect($guardian->deviceTokens()->where('expires_at', '>', now()->addMonths(11))->exists())->toBeTrue();
+    expect($guardian->deviceTokens()->where('expires_at', '>', now()->addDays(399))->exists())->toBeTrue();
 
     $this->post(route('families.logout'))->assertRedirect(route('families.login'));
     expect($guardian->deviceTokens()->count())->toBe(0);
+});
+
+test('remembered device restores an expired session and renews persistent access', function () {
+    $guardian = Guardian::factory()->create(['email' => 'padre@example.com']);
+    $guardian->students()->attach($this->student->id, ['relationship' => 'father']);
+    $plainToken = 'token-persistente-de-prueba';
+    $deviceToken = GuardianDeviceToken::factory()->create([
+        'guardian_id' => $guardian->id,
+        'token_hash' => hash('sha256', $plainToken),
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $this->withCookie(GuardianSessionService::COOKIE_NAME, $plainToken)
+        ->get(route('families.dashboard'))
+        ->assertOk()
+        ->assertSessionHas('guardian.id', $guardian->id)
+        ->assertCookie(GuardianSessionService::COOKIE_NAME);
+
+    expect($deviceToken->fresh()->expires_at->greaterThan(now()->addDays(399)))->toBeTrue();
+});
+
+test('guardian can keep sessions active on multiple devices', function () {
+    $guardian = Guardian::factory()->create([
+        'email' => 'padre@example.com',
+        'password' => 'clave-segura-2026',
+    ]);
+    $guardian->students()->attach($this->student->id, ['relationship' => 'father']);
+
+    foreach (['Android 1', 'Android 2', 'iPhone'] as $device) {
+        $this->withHeader('User-Agent', $device)->post(route('families.login.attempt'), [
+            'email' => 'padre@example.com',
+            'password' => 'clave-segura-2026',
+        ])->assertRedirect(route('families.dashboard'));
+    }
+
+    expect($guardian->deviceTokens()->count())->toBe(3);
 });
 
 test('family routes redirect guests to their own login', function () {
