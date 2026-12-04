@@ -36,3 +36,13 @@ test('viewer signs in to their school and cannot be redirected to an administrat
             'password' => 'clave-segura-2026',
         ])->assertRedirect(route('dashboard.viewer'));
 });
+
+test('normal login does not rate limit repeated attempts', function () {
+    foreach (range(1, 15) as $attempt) {
+        $this->post(route('login.attempt'), [
+            'institution_code' => 'INST001',
+            'username' => 'usuario-inexistente',
+            'password' => "incorrecta-{$attempt}",
+        ])->assertRedirect();
+    }
+});
