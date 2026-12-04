@@ -44,7 +44,7 @@ Route::post('/login', [AuthController::class, 'login'])->name('login.attempt');
 Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 
 Route::prefix('familias')->name('families.')->group(function (): void {
-    Route::get('/', fn () => view('families.welcome'))->name('home');
+    Route::get('/', [FamilyAuthController::class, 'landing'])->name('home');
     Route::get('/descargar', fn () => view('families.welcome'))->name('download');
     Route::get('/registro', [FamilyAuthController::class, 'showRegistration'])->name('register');
     Route::post('/registro', [FamilyAuthController::class, 'register'])->name('register.store');

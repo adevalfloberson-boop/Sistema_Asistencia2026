@@ -17,8 +17,21 @@ class FamilyAuthController extends Controller
 {
     public function __construct(private readonly GuardianSessionService $guardianSession) {}
 
-    public function showRegistration(): View
+    public function landing(Request $request): View|RedirectResponse
     {
+        if ($this->guardianSession->guardian($request) !== null) {
+            return to_route('families.dashboard');
+        }
+
+        return view('families.welcome');
+    }
+
+    public function showRegistration(Request $request): View|RedirectResponse
+    {
+        if ($this->guardianSession->guardian($request) !== null) {
+            return to_route('families.dashboard');
+        }
+
         return view('families.register');
     }
 
@@ -73,8 +86,12 @@ class FamilyAuthController extends Controller
         return to_route('families.dashboard')->with('success', 'Cuenta familiar creada correctamente.');
     }
 
-    public function showLogin(): View
+    public function showLogin(Request $request): View|RedirectResponse
     {
+        if ($this->guardianSession->guardian($request) !== null) {
+            return to_route('families.dashboard');
+        }
+
         return view('families.login');
     }
 

@@ -39,6 +39,12 @@ test('family landing starts with installation before registration', function () 
         ->assertSee('Instalar aplicación');
 });
 
+test('family manifest launches the installed app on the authenticated dashboard', function () {
+    $this->get(route('families.manifest'))
+        ->assertOk()
+        ->assertJsonPath('start_url', route('families.dashboard'));
+});
+
 test('parent registers immediately with email and child name', function () {
     $response = $this->post(route('families.register.store'), [
         'guardian_name' => 'Juan Pérez',
@@ -155,6 +161,23 @@ test('remembered device restores an expired session and renews persistent access
         ->assertCookie(GuardianSessionService::COOKIE_NAME);
 
     expect($deviceToken->fresh()->expires_at->greaterThan(now()->addDays(399)))->toBeTrue();
+});
+
+test('remembered family bypasses public access screens without entering a password', function () {
+    $guardian = Guardian::factory()->create(['email' => 'padre@example.com']);
+    $guardian->students()->attach($this->student->id, ['relationship' => 'father']);
+    $plainToken = 'token-de-acceso-automatico';
+    GuardianDeviceToken::factory()->create([
+        'guardian_id' => $guardian->id,
+        'token_hash' => hash('sha256', $plainToken),
+        'expires_at' => now()->addDays(300),
+    ]);
+
+    $this->withCookie(GuardianSessionService::COOKIE_NAME, $plainToken)
+        ->get(route('families.home'))
+        ->assertRedirect(route('families.dashboard'));
+    $this->get(route('families.login'))->assertRedirect(route('families.dashboard'));
+    $this->get(route('families.register'))->assertRedirect(route('families.dashboard'));
 });
 
 test('guardian can keep sessions active on multiple devices', function () {

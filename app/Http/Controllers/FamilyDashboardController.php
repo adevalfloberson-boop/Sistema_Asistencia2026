@@ -67,7 +67,7 @@ class FamilyDashboardController extends Controller
             'name' => 'Asistencia · Familias',
             'short_name' => 'Familias',
             'description' => 'Asistencia escolar privada para padres y tutores.',
-            'start_url' => route('families.home'),
+            'start_url' => route('families.dashboard'),
             'scope' => url('/familias/'),
             'display' => 'standalone',
             'background_color' => '#f8fafc',
