@@ -37,4 +37,9 @@ class Guardian extends Authenticatable
     {
         return $this->hasMany(GuardianDeviceToken::class);
     }
+
+    public function pushSubscriptions(): HasMany
+    {
+        return $this->hasMany(GuardianPushSubscription::class);
+    }
 }

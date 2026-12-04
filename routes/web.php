@@ -13,6 +13,7 @@ use App\Http\Controllers\DeviceController;
 use App\Http\Controllers\EarlyDepartureLinkController;
 use App\Http\Controllers\FamilyAuthController;
 use App\Http\Controllers\FamilyDashboardController;
+use App\Http\Controllers\FamilyPushSubscriptionController;
 use App\Http\Controllers\GuardianPortalController;
 use App\Http\Controllers\InternshipScheduleController;
 use App\Http\Controllers\PublicDashboardController;
@@ -57,6 +58,8 @@ Route::prefix('familias')->name('families.')->group(function (): void {
         Route::get('/app', [FamilyDashboardController::class, 'index'])->name('dashboard');
         Route::get('/hijos/{student}', [FamilyDashboardController::class, 'show'])->name('children.show');
         Route::get('/hijos/{student}/actividad', [FamilyDashboardController::class, 'activity'])->middleware('throttle:120,1')->name('children.activity');
+        Route::post('/notificaciones/suscripcion', [FamilyPushSubscriptionController::class, 'store'])->name('push-subscriptions.store');
+        Route::delete('/notificaciones/suscripcion', [FamilyPushSubscriptionController::class, 'destroy'])->name('push-subscriptions.destroy');
         Route::post('/logout', [FamilyAuthController::class, 'logout'])->name('logout');
     });
 });

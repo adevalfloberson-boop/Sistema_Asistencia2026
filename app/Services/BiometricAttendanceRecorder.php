@@ -15,7 +15,10 @@ use Throwable;
 
 class BiometricAttendanceRecorder
 {
-    public function __construct(private readonly AttendanceNotificationService $notificationService) {}
+    public function __construct(
+        private readonly AttendanceNotificationService $notificationService,
+        private readonly GuardianPushNotificationService $pushNotificationService,
+    ) {}
 
     /**
      * @param  array{
@@ -121,6 +124,8 @@ class BiometricAttendanceRecorder
                     'exception' => $exception::class,
                 ]);
             }
+
+            $this->pushNotificationService->sendFor($result['attendance']);
         }
 
         return $result;

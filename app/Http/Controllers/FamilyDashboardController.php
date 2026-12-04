@@ -34,7 +34,11 @@ class FamilyDashboardController extends Controller
                 return $student;
             });
 
-        return view('families.dashboard', compact('guardian', 'students'));
+        return view('families.dashboard', [
+            'guardian' => $guardian,
+            'students' => $students,
+            'webPushPublicKey' => config('services.web_push.public_key'),
+        ]);
     }
 
     public function show(Request $request, Student $student): View
@@ -46,6 +50,7 @@ class FamilyDashboardController extends Controller
             'guardian' => $guardian,
             'student' => $student,
             'portal' => $this->attendanceService->forStudent($student),
+            'webPushPublicKey' => config('services.web_push.public_key'),
         ]);
     }
 
