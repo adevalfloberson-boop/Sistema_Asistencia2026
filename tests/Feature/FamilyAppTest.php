@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Attendance;
 use App\Models\Course;
 use App\Models\Guardian;
 use App\Models\GuardianDeviceToken;
@@ -97,6 +98,30 @@ test('guardian dashboard only exposes linked students', function () {
         ->assertSee('María Elena Pérez')
         ->assertDontSee('Otro Estudiante');
     $this->withSession($session)->get(route('families.children.show', $otherStudent))->assertNotFound();
+});
+
+test('guardian dashboard shows the date and time of the latest attendance', function () {
+    $this->travelTo('2026-12-04 08:00:00');
+    $guardian = Guardian::factory()->create(['email' => 'padre@example.com']);
+    $guardian->students()->attach($this->student->id, ['relationship' => 'father']);
+    Attendance::query()->create([
+        'school_id' => $this->school->id,
+        'student_id' => $this->student->id,
+        'matricula' => $this->student->matricula,
+        'id_lector' => $this->student->id_lector,
+        'fecha_hora' => '2026-12-04 07:42:00',
+        'curso' => $this->student->curso,
+        'estado' => 'Entrada',
+        'tipo' => 'Entrada',
+        'is_ignored' => false,
+    ]);
+    $session = ['guardian' => ['id' => $guardian->id, 'name' => $guardian->name, 'email' => $guardian->email]];
+
+    $this->withSession($session)
+        ->get(route('families.dashboard'))
+        ->assertOk()
+        ->assertSee('Presente')
+        ->assertSee('Entrada · 4 dic. 2026 · 07:42');
 });
 
 test('guardian dashboard automatically links active students sharing the parent email', function () {

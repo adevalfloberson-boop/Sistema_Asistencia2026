@@ -29,7 +29,7 @@ class FamilyDashboardController extends Controller
             ->orderBy('apellido')
             ->get()
             ->map(function (Student $student): Student {
-                $student->setAttribute('family_status', $this->attendanceService->forStudent($student)['status']);
+                $student->setAttribute('family_portal', $this->attendanceService->forStudent($student));
 
                 return $student;
             });
