@@ -16,6 +16,12 @@ class SendDeviceStatusSummary extends Command
 {
     public function handle(SchoolMailerFactory $mailerFactory): int
     {
+        if (! config('attendance.email_notifications_enabled')) {
+            $this->info('Los correos están desactivados; las notificaciones se envían desde la app.');
+
+            return self::SUCCESS;
+        }
+
         $requestedRecipients = collect($this->option('to'))
             ->filter(fn (mixed $email): bool => is_string($email) && filter_var($email, FILTER_VALIDATE_EMAIL) !== false)
             ->unique()

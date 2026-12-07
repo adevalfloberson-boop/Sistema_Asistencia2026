@@ -10,6 +10,8 @@ class SchoolNotificationSettingsController extends Controller
 {
     public function update(Request $request, School $school): RedirectResponse
     {
+        abort_unless(config('attendance.email_notifications_enabled'), 404);
+
         $validated = $request->validate([
             'email_enabled' => ['nullable', 'boolean'],
             'notify_entry' => ['nullable', 'boolean'],

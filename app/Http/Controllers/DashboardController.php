@@ -446,7 +446,7 @@ class DashboardController extends Controller
             $reportStudents = (clone $studentQuery)
                 ->orderBy('nombre')
                 ->orderBy('apellido')
-                ->get(['id', 'course_id', 'nombre', 'apellido', 'matricula', 'curso', 'sexo']);
+                ->get(['id', 'school_id', 'course_id', 'nombre', 'apellido', 'matricula', 'curso', 'sexo']);
             $selectedReportStudent = $reportStudents->firstWhere('id', $request?->integer('report_student_id'));
 
             if ($selectedReportStudent !== null) {
@@ -486,9 +486,16 @@ class DashboardController extends Controller
             ];
 
             if ($selectedReportStudent !== null) {
+                $nonSchoolDates = $selectedReportStudent->school
+                    ?->scheduleExceptions()
+                    ->where('is_non_school_day', true)
+                    ->whereBetween('date', [$reportStartDate->toDateString(), $reportEndDate->toDateString()])
+                    ->pluck('date')
+                    ->map(fn ($date): string => Carbon::parse($date)->toDateString())
+                    ->all() ?? [];
                 $expectedSchoolDays = collect(range(0, (int) $reportStartDate->diffInDays($reportEndDate)))
                     ->map(fn (int $days): Carbon => $reportStartDate->copy()->addDays($days))
-                    ->filter(fn (Carbon $date): bool => $date->isWeekday())
+                    ->filter(fn (Carbon $date): bool => $date->isWeekday() && ! in_array($date->toDateString(), $nonSchoolDates, true))
                     ->count();
                 $attendanceDays = $reportEntries->unique(fn (Attendance $attendance): string => $attendance->fecha_hora->toDateString())->count();
 
@@ -696,6 +703,9 @@ class DashboardController extends Controller
                 })
             : collect();
 
+        $networkDevices = BiometricDevice::query()
+            ->when($lockedSchoolId, fn ($query, int $schoolId) => $query->where('school_id', $schoolId))
+            ->get(['id', 'school_id', 'is_active', 'last_seen_at']);
         $devices = in_array($activePage, ['overview', 'devices', 'enrollment', 'attendance'], true)
             ? BiometricDevice::query()
                 ->with('school')
@@ -707,15 +717,15 @@ class DashboardController extends Controller
                 ->get()
             : collect();
         $deviceSummary = [
-            'total' => $devices->count(),
-            'online' => $devices->filter(fn (BiometricDevice $device): bool => $device->connectionStatus() === 'online')->count(),
-            'delayed' => $devices->filter(fn (BiometricDevice $device): bool => $device->connectionStatus() === 'delayed')->count(),
-            'offline' => $devices->filter(
+            'total' => $networkDevices->count(),
+            'online' => $networkDevices->filter(fn (BiometricDevice $device): bool => $device->connectionStatus() === 'online')->count(),
+            'delayed' => $networkDevices->filter(fn (BiometricDevice $device): bool => $device->connectionStatus() === 'delayed')->count(),
+            'offline' => $networkDevices->filter(
                 fn (BiometricDevice $device): bool => in_array($device->connectionStatus(), ['offline', 'never_connected'], true),
             )->count(),
         ];
-        $schoolNetwork = $schools->map(function (School $school) use ($devices): array {
-            $schoolDevices = $devices->where('school_id', $school->id);
+        $schoolNetwork = $schools->map(function (School $school) use ($networkDevices): array {
+            $schoolDevices = $networkDevices->where('school_id', $school->id);
 
             return [
                 'school' => $school,
@@ -813,7 +823,9 @@ class DashboardController extends Controller
             ? $schools->firstWhere('id', $selectedSchoolId)
             : null;
         $settingsSchool = $activePage === 'settings' && $lockedSchoolId
-            ? School::query()->with('notificationSetting')->findOrFail($lockedSchoolId)
+            ? School::query()
+                ->when(config('attendance.email_notifications_enabled'), fn ($query) => $query->with('notificationSetting'))
+                ->findOrFail($lockedSchoolId)
             : null;
         if ($settingsSchool !== null) {
             $internshipStudents = Student::query()
@@ -831,7 +843,7 @@ class DashboardController extends Controller
                 ->get();
             $scheduleExceptions = $settingsSchool->scheduleExceptions()->whereDate('date', '>=', today())->orderBy('date')->get();
         }
-        $notificationHistory = $settingsSchool === null
+        $notificationHistory = $settingsSchool === null || ! config('attendance.email_notifications_enabled')
             ? collect()
             : AttendanceNotification::query()
                 ->with('student')

@@ -19,12 +19,21 @@ class CloseMissingStudentExits extends Command
         $created = 0;
 
         School::query()->where('is_active', true)->each(function (School $school) use ($date, &$created): void {
-            $exceptionExitTime = $school->scheduleExceptions()
+            if ($date->isWeekend()) {
+                return;
+            }
+
+            $scheduleException = $school->scheduleExceptions()
                 ->whereDate('date', $date)
-                ->value('exit_time');
-            $exitTime = $exceptionExitTime === null
+                ->first();
+
+            if ($scheduleException?->is_non_school_day) {
+                return;
+            }
+
+            $exitTime = $scheduleException?->exit_time === null
                 ? ($school->attendance_exit_time?->format('H:i:s') ?? '14:00:00')
-                : Carbon::parse($exceptionExitTime)->format('H:i:s');
+                : $scheduleException->exit_time->format('H:i:s');
             $automaticExitAt = Carbon::parse($date->toDateString().' '.$exitTime);
             $entries = Attendance::query()
                 ->where('school_id', $school->id)

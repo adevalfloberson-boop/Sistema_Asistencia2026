@@ -110,3 +110,47 @@ test('a first live punch at or after the effective exit time is not recorded as 
         'ignored_reason' => 'entry_at_or_after_exit_time',
     ]);
 });
+
+test('punches made on a day without classes are ignored', function () {
+    $this->school->scheduleExceptions()->create([
+        'date' => '2026-09-03',
+        'is_non_school_day' => true,
+        'reason' => 'Feriado',
+    ]);
+    $this->travelTo('2026-09-03 08:00:00');
+
+    $this->withHeader('X-Biometric-Token', 'schedule-secret')->postJson(route('api.asistencia'), [
+        'id_lector' => '101',
+        'reader_key' => $this->device->key,
+    ])->assertOk()->assertJsonPath('tipo', 'Ignorado');
+
+    $this->travelBack();
+
+    $this->assertDatabaseHas('attendances', [
+        'student_id' => $this->student->id,
+        'tipo' => 'Ignorado',
+        'is_ignored' => true,
+        'ignored_reason' => 'non_school_day',
+    ]);
+});
+
+test('punches made on weekends are ignored', function (string $date) {
+    $this->travelTo("{$date} 08:00:00");
+
+    $this->withHeader('X-Biometric-Token', 'schedule-secret')->postJson(route('api.asistencia'), [
+        'id_lector' => '101',
+        'reader_key' => $this->device->key,
+    ])->assertOk()->assertJsonPath('tipo', 'Ignorado');
+
+    $this->travelBack();
+
+    $this->assertDatabaseHas('attendances', [
+        'student_id' => $this->student->id,
+        'tipo' => 'Ignorado',
+        'is_ignored' => true,
+        'ignored_reason' => 'weekend',
+    ]);
+})->with([
+    'sábado' => '2026-09-05',
+    'domingo' => '2026-09-06',
+]);

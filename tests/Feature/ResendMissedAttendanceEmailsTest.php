@@ -13,6 +13,7 @@ use Illuminate\Mail\PendingMail;
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
+    config()->set('attendance.email_notifications_enabled', true);
     $this->travelTo('2026-10-06 08:00:00');
     $this->school = School::query()->create(['code' => 'RESEND', 'name' => 'Centro Reenvío']);
     $this->school->notificationSetting()->create([
@@ -83,4 +84,16 @@ test('the resend command sends only unsent Gmail recipients', function () {
 
     expect(AttendanceNotification::query()->where('recipient', 'padre@gmail.com')->where('status', 'Enviado')->count())->toBe(1)
         ->and(AttendanceNotification::query()->where('recipient', 'madre@outlook.com')->count())->toBe(0);
+});
+
+test('the resend command cannot send while notifications use the app', function () {
+    config()->set('attendance.email_notifications_enabled', false);
+    $factory = Mockery::mock(SchoolMailerFactory::class);
+    $factory->shouldNotReceive('make');
+    $this->app->instance(SchoolMailerFactory::class, $factory);
+
+    $this->artisan('attendance:resend-missed-emails', ['--date' => '2026-10-06', '--send' => true])
+        ->assertSuccessful();
+
+    expect(AttendanceNotification::query()->count())->toBe(0);
 });

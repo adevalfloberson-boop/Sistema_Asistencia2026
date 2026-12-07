@@ -12,6 +12,10 @@ use Illuminate\Support\Carbon;
 
 uses(RefreshDatabase::class);
 
+beforeEach(function (): void {
+    config()->set('attendance.email_notifications_enabled', true);
+});
+
 function createDisconnectedAlertDevice(array $settingOverrides = []): BiometricDevice
 {
     $school = School::query()->create([
@@ -71,6 +75,21 @@ test('monitor sends only one email while a reader remains disconnected', functio
 test('monitor records a disconnection without emailing when alerts are disabled', function () {
     config()->set('attendance.device_offline_after_minutes', 10);
     $device = createDisconnectedAlertDevice(['device_alerts_enabled' => false]);
+    $factory = Mockery::mock(SchoolMailerFactory::class);
+    $factory->shouldNotReceive('make');
+    $this->app->instance(SchoolMailerFactory::class, $factory);
+
+    $this->artisan('devices:monitor')->assertSuccessful();
+
+    expect($device->fresh()->status)->toBe('disconnected')
+        ->and($device->fresh()->disconnection_count)->toBe(1)
+        ->and($device->fresh()->disconnect_alert_sent_at)->toBeNull();
+});
+
+test('monitor never emails when notifications use the app', function () {
+    config()->set('attendance.email_notifications_enabled', false);
+    config()->set('attendance.device_offline_after_minutes', 10);
+    $device = createDisconnectedAlertDevice();
     $factory = Mockery::mock(SchoolMailerFactory::class);
     $factory->shouldNotReceive('make');
     $this->app->instance(SchoolMailerFactory::class, $factory);

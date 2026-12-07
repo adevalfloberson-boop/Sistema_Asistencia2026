@@ -16,6 +16,8 @@ class SchoolMailTestController extends Controller
 {
     public function __invoke(Request $request, School $school, SchoolMailerFactory $mailerFactory): RedirectResponse
     {
+        abort_unless(config('attendance.email_notifications_enabled'), 404);
+
         $validated = $request->validate(['test_email' => ['required', 'email', 'max:255']]);
         $setting = $school->notificationSetting;
 

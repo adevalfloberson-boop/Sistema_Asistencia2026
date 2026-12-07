@@ -15,6 +15,8 @@ class SchoolMailPreviewController extends Controller
      */
     public function __invoke(School $school): Response
     {
+        abort_unless(config('attendance.email_notifications_enabled'), 404);
+
         $attendance = new Attendance([
             'school_id' => $school->id,
             'tipo' => 'Entrada',

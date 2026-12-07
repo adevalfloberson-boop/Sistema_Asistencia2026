@@ -18,6 +18,10 @@ class AttendanceNotificationService
      */
     public function sendFor(Attendance $attendance, ?array $recipientFilter = null): void
     {
+        if (! config('attendance.email_notifications_enabled')) {
+            return;
+        }
+
         $attendance->loadMissing(['school.notificationSetting', 'student']);
         $setting = $attendance->school?->notificationSetting;
 

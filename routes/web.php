@@ -122,6 +122,7 @@ Route::middleware(['role:superadmin,admin'])->prefix('dashboard/admin')->group(f
         Route::delete('/docentes/{teacher}', [TeacherController::class, 'destroy'])->name('teachers.destroy');
         Route::put('/escuelas/{school}/configuracion', SchoolSettingsController::class)->name('schools.settings.update');
         Route::post('/escuelas/{school}/horarios-especiales', [SchoolScheduleExceptionController::class, 'store'])->name('schools.schedule-exceptions.store');
+        Route::delete('/escuelas/{school}/horarios-especiales/{scheduleException}', [SchoolScheduleExceptionController::class, 'destroy'])->name('schools.schedule-exceptions.destroy');
         Route::put('/cursos/{course}/pasantia', [InternshipScheduleController::class, 'update'])->name('courses.internship.update');
         Route::post('/estudiantes/excepciones-asistencia', [StudentAttendanceExceptionController::class, 'store'])->name('students.attendance-exceptions.store');
         Route::put('/escuelas/{school}/notificaciones', [SchoolNotificationSettingsController::class, 'update'])->name('schools.notifications.update');

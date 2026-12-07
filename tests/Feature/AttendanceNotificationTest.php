@@ -15,6 +15,7 @@ use Illuminate\Mail\PendingMail;
 uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
+    config()->set('attendance.email_notifications_enabled', true);
     $this->travelTo('2026-09-30 08:00:00');
     $this->school = School::query()->create(['code' => 'NOTIFY', 'name' => 'Centro Notificaciones', 'attendance_cooldown_minutes' => 1, 'attendance_entry_time' => '08:00', 'attendance_exit_time' => '14:00', 'attendance_late_grace_minutes' => 10]);
     $this->school->notificationSetting()->create(['email_enabled' => true, 'notify_entry' => true, 'notify_exit' => true, 'notify_early_departure' => true, 'send_to_father' => true, 'send_to_mother' => true, 'smtp_host' => 'smtp.example.test', 'smtp_port' => 587, 'smtp_security' => 'starttls', 'smtp_username' => 'mailer', 'smtp_password' => 'secret', 'from_address' => 'asistencia@example.test', 'from_name' => 'Asistencia']);
@@ -81,6 +82,22 @@ test('history synchronization does not send family notifications', function () {
     $this->app->instance(SchoolMailerFactory::class, $factory);
     app(BiometricAttendanceRecorder::class)->record($this->student, $this->device, ['reader_key' => $this->device->key, 'event_source' => 'history', 'event_timestamp' => '2026-09-20 08:00:00']);
     expect(Attendance::query()->count())->toBe(1)->and(AttendanceNotification::query()->count())->toBe(0);
+});
+
+test('attendance email delivery is disabled when notifications use the app', function () {
+    config()->set('attendance.email_notifications_enabled', false);
+    $factory = Mockery::mock(SchoolMailerFactory::class);
+    $factory->shouldNotReceive('make');
+    $this->app->instance(SchoolMailerFactory::class, $factory);
+
+    $result = app(BiometricAttendanceRecorder::class)->record($this->student, $this->device, [
+        'reader_key' => $this->device->key,
+        'event_source' => 'live',
+    ]);
+
+    expect($result['created'])->toBeTrue()
+        ->and(Attendance::query()->count())->toBe(1)
+        ->and(AttendanceNotification::query()->count())->toBe(0);
 });
 
 test('attendance email renders the optional developer signature', function () {

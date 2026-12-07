@@ -35,6 +35,10 @@ class MonitorBiometricDevices extends Command
                         : $device->disconnection_count,
                 ]);
 
+                if (! config('attendance.email_notifications_enabled')) {
+                    return;
+                }
+
                 $setting = $device->school?->notificationSetting;
 
                 if (! $setting?->device_alerts_enabled || blank($setting->device_alert_email)) {

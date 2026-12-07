@@ -11,6 +11,8 @@ class SchoolMailSettingsController extends Controller
 {
     public function update(Request $request, School $school): RedirectResponse
     {
+        abort_unless(config('attendance.email_notifications_enabled'), 404);
+
         $deviceAlertRecipients = $request->input('device_alert_recipients', []);
         $request->merge([
             'device_alert_recipients' => is_array($deviceAlertRecipients)

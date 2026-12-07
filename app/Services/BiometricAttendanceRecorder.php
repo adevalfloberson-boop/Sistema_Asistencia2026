@@ -145,10 +145,25 @@ class BiometricAttendanceRecorder
             ->each(function (Attendance $attendance) use ($student, &$acceptedIndex): void {
                 $type = $acceptedIndex % 2 === 0 ? 'Entrada' : 'Salida';
                 $schedule = $student->school;
-                $exitTime = SchoolScheduleException::query()
+                $scheduleException = SchoolScheduleException::query()
                     ->where('school_id', $student->school_id)
                     ->whereDate('date', $attendance->fecha_hora)
-                    ->value('exit_time') ?? $schedule?->attendance_exit_time;
+                    ->first();
+
+                if ($attendance->fecha_hora->isWeekend() || $scheduleException?->is_non_school_day) {
+                    $attendance->update([
+                        'tipo' => 'Ignorado',
+                        'estado' => 'Ignorado',
+                        'is_ignored' => true,
+                        'ignored_reason' => $attendance->fecha_hora->isWeekend() ? 'weekend' : 'non_school_day',
+                        'is_late' => false,
+                        'is_early_departure' => false,
+                    ]);
+
+                    return;
+                }
+
+                $exitTime = $scheduleException?->exit_time ?? $schedule?->attendance_exit_time;
 
                 if ($type === 'Entrada' && $attendance->sync_source !== 'history' && $this->isAtOrAfterExitTime($attendance->fecha_hora, $exitTime)) {
                     $attendance->update([

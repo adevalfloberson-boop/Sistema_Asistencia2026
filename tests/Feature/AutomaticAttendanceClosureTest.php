@@ -53,3 +53,70 @@ test('missing exits are closed automatically using the date specific exit time',
         ->expectsOutput('Salidas automáticas creadas: 0')
         ->assertSuccessful();
 });
+
+test('missing exits are not closed on a day without classes', function () {
+    $school = School::query()->create([
+        'code' => 'NO-CLASS',
+        'name' => 'Centro sin clases',
+    ]);
+    $school->scheduleExceptions()->create([
+        'date' => '2026-12-25',
+        'is_non_school_day' => true,
+        'reason' => 'Navidad',
+    ]);
+    $student = Student::query()->create([
+        'school_id' => $school->id,
+        'matricula' => 'NO-CLASS-001',
+        'nombre' => 'Ana',
+        'apellido' => 'Descanso',
+        'curso' => '5to A',
+        'id_lector' => 'NO-CLASS-1',
+    ]);
+    Attendance::query()->create([
+        'school_id' => $school->id,
+        'student_id' => $student->id,
+        'matricula' => $student->matricula,
+        'id_lector' => $student->id_lector,
+        'fecha_hora' => '2026-12-25 08:00:00',
+        'curso' => $student->curso,
+        'estado' => 'Entrada',
+        'tipo' => 'Entrada',
+    ]);
+
+    $this->artisan('attendance:close-missing-exits', ['--date' => '2026-12-25'])
+        ->expectsOutput('Salidas automáticas creadas: 0')
+        ->assertSuccessful();
+
+    expect(Attendance::query()->where('student_id', $student->id)->where('tipo', 'Salida')->exists())->toBeFalse();
+});
+
+test('missing exits are not closed on weekends', function () {
+    $school = School::query()->create([
+        'code' => 'WEEKEND',
+        'name' => 'Centro fin de semana',
+    ]);
+    $student = Student::query()->create([
+        'school_id' => $school->id,
+        'matricula' => 'WEEKEND-001',
+        'nombre' => 'Ana',
+        'apellido' => 'Descanso',
+        'curso' => '5to A',
+        'id_lector' => 'WEEKEND-1',
+    ]);
+    Attendance::query()->create([
+        'school_id' => $school->id,
+        'student_id' => $student->id,
+        'matricula' => $student->matricula,
+        'id_lector' => $student->id_lector,
+        'fecha_hora' => '2026-09-05 08:00:00',
+        'curso' => $student->curso,
+        'estado' => 'Entrada',
+        'tipo' => 'Entrada',
+    ]);
+
+    $this->artisan('attendance:close-missing-exits', ['--date' => '2026-09-05'])
+        ->expectsOutput('Salidas automáticas creadas: 0')
+        ->assertSuccessful();
+
+    expect(Attendance::query()->where('student_id', $student->id)->where('tipo', 'Salida')->exists())->toBeFalse();
+});

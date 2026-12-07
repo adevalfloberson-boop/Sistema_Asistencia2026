@@ -60,6 +60,44 @@ test('live activity console is rendered only on its dedicated page', function ()
         ->assertSee('Operación en tiempo real');
 });
 
+test('school network sidebar keeps the reader count on every dashboard page', function () {
+    $school = School::query()->create(['code' => 'NETWORK', 'name' => 'Escuela Red']);
+    $admin = User::factory()->create(['school_id' => $school->id, 'role' => 'admin']);
+    BiometricDevice::query()->create([
+        'school_id' => $school->id,
+        'key' => 'network-online',
+        'name' => 'Lector conectado',
+        'connection_mode' => 'adms',
+        'serial_number' => 'NETWORK-ONLINE',
+        'is_active' => true,
+        'last_seen_at' => now(),
+    ]);
+    BiometricDevice::query()->create([
+        'school_id' => $school->id,
+        'key' => 'network-offline',
+        'name' => 'Lector desconectado',
+        'connection_mode' => 'adms',
+        'serial_number' => 'NETWORK-OFFLINE',
+        'is_active' => true,
+        'last_seen_at' => now()->subHour(),
+    ]);
+    $session = ['user' => [
+        'id' => $admin->id,
+        'username' => $admin->username,
+        'role' => 'admin',
+        'school_id' => $school->id,
+        'institution_code' => $school->code,
+    ]];
+
+    foreach (['overview', 'devices', 'enrollment', 'students', 'courses', 'teachers', 'settings', 'attendance', 'reports'] as $page) {
+        $this->withSession($session)
+            ->get(route('dashboard.admin.page', $page))
+            ->assertOk()
+            ->assertSee('1 de 2 lectores activos')
+            ->assertViewHas('deviceSummary', fn (array $summary): bool => $summary['online'] === 1 && $summary['total'] === 2);
+    }
+});
+
 test('overview cards open dialogs and list students absent today', function () {
     $school = School::query()->create(['code' => 'ABS001', 'name' => 'Escuela de Ausencias']);
     $admin = User::factory()->create(['school_id' => $school->id, 'role' => 'admin']);
@@ -345,6 +383,11 @@ test('attendance dashboard does not expose raw adms events', function () {
 test('reports navigation opens a dedicated filterable dashboard', function () {
     Carbon::setTestNow('2026-09-28 10:00:00');
     $school = School::query()->create(['code' => 'REPORT001', 'name' => 'Escuela de Reportes']);
+    $school->scheduleExceptions()->create([
+        'date' => '2026-09-07',
+        'is_non_school_day' => true,
+        'reason' => 'Día sin clases',
+    ]);
     $admin = User::factory()->create(['school_id' => $school->id, 'role' => 'admin']);
     $student = Student::query()->create([
         'school_id' => $school->id,
@@ -432,7 +475,7 @@ test('reports navigation opens a dedicated filterable dashboard', function () {
         ->assertViewHas('selectedReportStudent', fn (?Student $selected): bool => $selected?->is($student) === true)
         ->assertViewHas('reportStudentSummary', fn (array $summary): bool => $summary['attendance_days'] === 1
             && $summary['late_days'] === 1
-            && $summary['days_without_entry'] > 0);
+            && $summary['days_without_entry'] === 20);
 
     Carbon::setTestNow();
 });
