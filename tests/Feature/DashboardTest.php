@@ -245,6 +245,25 @@ test('attendance charts exclude course internships and individual attendance exc
                 && $internship['presentes'] === 0;
         });
 
+    $this->withSession(['user' => [
+        'id' => $admin->id,
+        'username' => $admin->username,
+        'role' => 'admin',
+        'school_id' => $school->id,
+        'institution_code' => $school->code,
+    ]])->get(route('dashboard.admin.page', 'attendance'))
+        ->assertOk()
+        ->assertSee('Pasantía / excusa')
+        ->assertViewHas('attendanceRosterSummary', fn (array $summary): bool => $summary === [
+            'total' => 3,
+            'present' => 1,
+            'late' => 0,
+            'absent' => 0,
+            'exempt' => 2,
+        ])
+        ->assertViewHas('attendanceRoster', fn ($roster): bool => $roster->where('status', 'exempt')->count() === 2
+            && $roster->where('status', 'absent')->isEmpty());
+
     Carbon::setTestNow();
 });
 
@@ -356,9 +375,10 @@ test('live activity shows every daily record and filters the roster by course an
         ->assertSee('data-attendance-roster-status="absent"', escape: false)
         ->assertViewHas('attendanceRosterSummary', fn (array $summary): bool => $summary === [
             'total' => 14,
-            'present' => 12,
+            'present' => 13,
             'late' => 1,
             'absent' => 1,
+            'exempt' => 0,
         ])
         ->assertViewHas('attendanceRoster', fn ($roster): bool => $roster->count() === 1 && $roster->first()['status'] === 'absent');
 

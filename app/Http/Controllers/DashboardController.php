@@ -18,6 +18,7 @@ use App\Services\BiometricAttendanceRecorder;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\View\View;
 
 class DashboardController extends Controller
@@ -186,7 +187,7 @@ class DashboardController extends Controller
             });
         }
 
-        if (! in_array($attendanceStatus, ['all', 'present', 'late', 'absent'], true)) {
+        if (! in_array($attendanceStatus, ['all', 'present', 'late', 'absent', 'exempt'], true)) {
             $attendanceStatus = 'all';
         }
 
@@ -214,7 +215,7 @@ class DashboardController extends Controller
         $attendanceByCourse = collect();
         $weeklyTrend = collect();
         $attendanceRoster = collect();
-        $attendanceRosterSummary = ['total' => 0, 'present' => 0, 'late' => 0, 'absent' => 0];
+        $attendanceRosterSummary = ['total' => 0, 'present' => 0, 'late' => 0, 'absent' => 0, 'exempt' => 0];
         $attendanceCourses = collect();
         $reportEndDate = $request?->filled('report_end') ? Carbon::parse($request->string('report_end')->toString()) : today();
         $reportStartDate = $request?->filled('report_start') ? Carbon::parse($request->string('report_start')->toString()) : $reportEndDate->copy()->subDays(29);
@@ -257,7 +258,7 @@ class DashboardController extends Controller
                 ->orderBy('curso')
                 ->orderBy('nombre')
                 ->orderBy('apellido')
-                ->get(['id', 'nombre', 'apellido', 'matricula', 'curso', 'sexo', 'father_email', 'mother_email']);
+                ->get(['id', 'school_id', 'course_id', 'nombre', 'apellido', 'matricula', 'curso', 'sexo', 'father_email', 'mother_email']);
             $studentsTotal = $overviewStudents->count();
             $todayAttendances = (clone $attendanceQuery)->whereDate('fecha_hora', $analysisDate);
             $presentToday = (clone $todayAttendances)->where('tipo', 'Entrada')->distinct()->count('student_id');
@@ -274,16 +275,7 @@ class DashboardController extends Controller
                 ->pluck('student_id');
             $presentStudentsToday = $overviewStudents->whereIn('id', $presentStudentIds)->values();
             $lateStudentsToday = $overviewStudents->whereIn('id', $lateStudentIds)->values();
-            $internshipCourseNames = Course::query()
-                ->when($selectedSchoolId, fn ($query, int $schoolId) => $query->where('school_id', $schoolId))
-                ->where('internship_weekday', $analysisDate->isoWeekday())
-                ->pluck('name');
-            $excusedStudentIds = StudentAttendanceException::query()
-                ->whereDate('date', $analysisDate)
-                ->pluck('student_id');
-            $internshipStudentIds = $overviewStudents
-                ->filter(fn (Student $student): bool => $internshipCourseNames->contains($student->curso) || $excusedStudentIds->contains($student->id))
-                ->pluck('id');
+            $internshipStudentIds = $this->attendanceExcludedStudentIds($overviewStudents, $analysisDate, $selectedSchoolId);
             $attendanceEligibleStudents = $overviewStudents->whereNotIn('id', $internshipStudentIds)->values();
             $attendanceEligibleTotal = $attendanceEligibleStudents->count();
             $presentEligibleToday = $attendanceEligibleStudents->whereIn('id', $presentStudentIds)->count();
@@ -367,7 +359,7 @@ class DashboardController extends Controller
                 ->orderBy('curso')
                 ->pluck('curso');
 
-            $attendanceRoster = (clone $studentQuery)
+            $attendanceStudents = (clone $studentQuery)
                 ->with(['attendances' => fn ($query) => $query
                     ->whereDate('fecha_hora', $analysisDate)
                     ->where('tipo', 'Entrada')
@@ -376,13 +368,16 @@ class DashboardController extends Controller
                 ->orderBy('curso')
                 ->orderBy('nombre')
                 ->orderBy('apellido')
-                ->get()
-                ->map(function (Student $student): array {
+                ->get();
+            $excludedStudentIds = $this->attendanceExcludedStudentIds($attendanceStudents, $analysisDate, $selectedSchoolId);
+            $attendanceRoster = $attendanceStudents
+                ->map(function (Student $student) use ($excludedStudentIds): array {
                     $entry = $student->attendances->first();
                     $status = match (true) {
-                        $entry === null => 'absent',
-                        $entry->is_late => 'late',
-                        default => 'present',
+                        $entry?->is_late === true => 'late',
+                        $entry !== null => 'present',
+                        $excludedStudentIds->contains($student->id) => 'exempt',
+                        default => 'absent',
                     };
 
                     return [
@@ -397,9 +392,10 @@ class DashboardController extends Controller
 
             $attendanceRosterSummary = [
                 'total' => $attendanceRoster->count(),
-                'present' => $attendanceRoster->where('status', 'present')->count(),
+                'present' => $attendanceRoster->whereIn('status', ['present', 'late'])->count(),
                 'late' => $attendanceRoster->where('status', 'late')->count(),
                 'absent' => $attendanceRoster->where('status', 'absent')->count(),
+                'exempt' => $attendanceRoster->where('status', 'exempt')->count(),
             ];
 
             if ($attendanceStatus !== 'all') {
@@ -925,5 +921,35 @@ class DashboardController extends Controller
             'studentAttendanceExceptions' => $studentAttendanceExceptions,
             'scheduleExceptions' => $scheduleExceptions,
         ]);
+    }
+
+    /**
+     * @param  Collection<int, Student>  $students
+     * @return Collection<int, int>
+     */
+    private function attendanceExcludedStudentIds(Collection $students, Carbon $date, ?int $schoolId): Collection
+    {
+        if ($students->isEmpty()) {
+            return collect();
+        }
+
+        $internshipCourses = Course::query()
+            ->when($schoolId, fn ($query, int $selectedSchoolId) => $query->where('school_id', $selectedSchoolId))
+            ->where('internship_weekday', $date->isoWeekday())
+            ->get(['id', 'school_id', 'name']);
+        $internshipCourseIds = $internshipCourses->pluck('id');
+        $internshipCourseKeys = $internshipCourses
+            ->map(fn (Course $course): string => $course->school_id.'|'.$course->name);
+        $exceptionStudentIds = StudentAttendanceException::query()
+            ->whereDate('date', $date)
+            ->whereIn('student_id', $students->pluck('id'))
+            ->pluck('student_id');
+
+        return $students
+            ->filter(fn (Student $student): bool => $internshipCourseIds->contains($student->course_id)
+                || $internshipCourseKeys->contains($student->school_id.'|'.$student->curso)
+                || $exceptionStudentIds->contains($student->id))
+            ->pluck('id')
+            ->values();
     }
 }
