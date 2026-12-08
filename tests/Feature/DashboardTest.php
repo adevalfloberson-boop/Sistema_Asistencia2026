@@ -254,6 +254,8 @@ test('attendance charts exclude course internships and individual attendance exc
     ]])->get(route('dashboard.admin.page', 'attendance'))
         ->assertOk()
         ->assertSee('Pasantía / excusa')
+        ->assertSee('Están identificados en el sistema y no se cuentan como ausentes.')
+        ->assertSee('lg:grid-cols-4', escape: false)
         ->assertViewHas('attendanceRosterSummary', fn (array $summary): bool => $summary === [
             'total' => 3,
             'present' => 1,
@@ -262,7 +264,18 @@ test('attendance charts exclude course internships and individual attendance exc
             'exempt' => 2,
         ])
         ->assertViewHas('attendanceRoster', fn ($roster): bool => $roster->where('status', 'exempt')->count() === 2
-            && $roster->where('status', 'absent')->isEmpty());
+            && $roster->where('status', 'absent')->isEmpty())
+        ->assertViewHas('attendanceGenderByCourse', function ($courses): bool {
+            $regular = $courses->firstWhere('course', '5to A');
+            $internship = $courses->firstWhere('course', '6to A');
+
+            return $regular['total'] === 2
+                && $regular['female'] === 1
+                && $regular['male'] === 1
+                && $internship['total'] === 1
+                && $internship['female'] === 1
+                && $internship['male'] === 0;
+        });
 
     Carbon::setTestNow();
 });

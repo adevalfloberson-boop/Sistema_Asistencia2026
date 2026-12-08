@@ -216,6 +216,7 @@ class DashboardController extends Controller
         $weeklyTrend = collect();
         $attendanceRoster = collect();
         $attendanceRosterSummary = ['total' => 0, 'present' => 0, 'late' => 0, 'absent' => 0, 'exempt' => 0];
+        $attendanceGenderByCourse = collect();
         $attendanceCourses = collect();
         $reportEndDate = $request?->filled('report_end') ? Carbon::parse($request->string('report_end')->toString()) : today();
         $reportStartDate = $request?->filled('report_start') ? Carbon::parse($request->string('report_start')->toString()) : $reportEndDate->copy()->subDays(29);
@@ -384,11 +385,25 @@ class DashboardController extends Controller
                         'nombre' => "{$student->nombre} {$student->apellido}",
                         'matricula' => $student->matricula,
                         'curso' => $student->curso,
+                        'sex' => $student->sexo,
                         'photo_url' => $student->photoUrl(),
                         'status' => $status,
                         'hora' => $entry?->fecha_hora?->format('H:i'),
                     ];
                 });
+            $attendanceGenderByCourse = $attendanceRoster
+                ->groupBy(fn (array $student): string => $student['curso'] ?: 'Sin curso')
+                ->map(function (Collection $students, string $course): array {
+                    return [
+                        'course' => $course,
+                        'total' => $students->count(),
+                        'female' => $students->where('sex', 'Femenino')->count(),
+                        'male' => $students->where('sex', 'Masculino')->count(),
+                        'unspecified' => $students->whereNull('sex')->count(),
+                    ];
+                })
+                ->sortBy('course', SORT_NATURAL | SORT_FLAG_CASE)
+                ->values();
 
             $attendanceRosterSummary = [
                 'total' => $attendanceRoster->count(),
@@ -875,6 +890,7 @@ class DashboardController extends Controller
             'lateStudentsToday' => $lateStudentsToday,
             'overviewGenderSummary' => $overviewGenderSummary,
             'attendanceRosterSummary' => $attendanceRosterSummary,
+            'attendanceGenderByCourse' => $attendanceGenderByCourse,
             'attendanceCourses' => $attendanceCourses,
             'reportStartDate' => $reportStartDate,
             'reportEndDate' => $reportEndDate,

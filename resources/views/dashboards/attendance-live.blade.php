@@ -1,11 +1,18 @@
 <section id="attendance" class="space-y-5" data-live-attendance-console>
     <header class="flex flex-col gap-4 border-b border-stone-200 pb-5 sm:flex-row sm:items-end sm:justify-between dark:border-slate-800"><div><p class="text-[11px] font-black uppercase tracking-[.2em] text-emerald-500">Operación en tiempo real</p><h1 class="mt-1 text-2xl font-black tracking-tight">Actividad en vivo</h1><p class="mt-1 text-sm text-slate-500 dark:text-slate-400">Lecturas de asistencia recibidas hoy desde los dispositivos de la institución.</p></div><span class="inline-flex w-fit items-center gap-2 rounded-full bg-emerald-100 px-3 py-2 text-xs font-black text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300"><span class="h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-500"></span>Captura activa</span></header>
 
-    <section class="grid grid-cols-2 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm lg:grid-cols-5 dark:border-slate-800 dark:bg-slate-900">
-        @foreach ([['Estudiantes', $attendanceRosterSummary['total'], 'text-sky-500'], ['Presentes', $attendanceRosterSummary['present'], 'text-emerald-500'], ['Tardanzas', $attendanceRosterSummary['late'], 'text-amber-500'], ['Ausentes', $attendanceRosterSummary['absent'], 'text-rose-500'], ['Pasantía / excusa', $attendanceRosterSummary['exempt'], 'text-violet-500']] as [$label, $value, $color])
+    <section class="grid grid-cols-2 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm lg:grid-cols-4 dark:border-slate-800 dark:bg-slate-900">
+        @foreach ([['Estudiantes', $attendanceRosterSummary['total'], 'text-sky-500'], ['Presentes', $attendanceRosterSummary['present'], 'text-emerald-500'], ['Tardanzas', $attendanceRosterSummary['late'], 'text-amber-500'], ['Ausentes', $attendanceRosterSummary['absent'], 'text-rose-500']] as [$label, $value, $color])
             <article class="border-stone-200 px-4 py-4 even:border-l lg:border-l lg:first:border-l-0 dark:border-slate-800"><p class="text-xs font-bold text-slate-500">{{ $label }}</p><p class="mt-1 text-3xl font-black {{ $color }}">{{ $value }}</p></article>
         @endforeach
     </section>
+
+    @if ($attendanceRosterSummary['exempt'] > 0)
+        <aside class="flex flex-col gap-4 rounded-2xl border border-violet-200 bg-violet-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between dark:border-violet-900 dark:bg-violet-400/10">
+            <div class="flex items-center gap-4"><span class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-violet-100 text-lg font-black text-violet-700 dark:bg-violet-400/15 dark:text-violet-300">P/E</span><div><p class="font-black text-violet-900 dark:text-violet-100">{{ $attendanceRosterSummary['exempt'] }} estudiantes en pasantía o con excusa</p><p class="mt-1 text-xs leading-5 text-violet-700 dark:text-violet-300">Están identificados en el sistema y no se cuentan como ausentes.</p></div></div>
+            <span class="w-fit shrink-0 rounded-full bg-white px-3 py-1.5 text-[11px] font-black text-violet-700 ring-1 ring-violet-200 dark:bg-slate-900 dark:text-violet-300 dark:ring-violet-900">Excluidos correctamente</span>
+        </aside>
+    @endif
 
     @if ($ultimosRegistros->isNotEmpty())
         @php($latestRecord = $ultimosRegistros->first())
@@ -39,6 +46,17 @@
             <button class="rounded-xl bg-teal-600 px-5 py-3 text-sm font-black text-white hover:bg-teal-500" type="submit">Aplicar filtros</button>
         </form>
     </article>
+
+    <details class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-4"><div><p class="text-[11px] font-black uppercase tracking-[.18em] text-fuchsia-600 dark:text-fuchsia-400">Matrícula por sexo</p><h2 class="mt-1 text-lg font-black">Hembras y varones por curso</h2></div><span class="shrink-0 rounded-full bg-stone-100 px-3 py-1.5 text-xs font-black text-slate-600 dark:bg-slate-800 dark:text-slate-300">{{ $attendanceGenderByCourse->count() }} cursos · Ver detalle</span></summary>
+        <div class="grid max-h-[28rem] gap-3 overflow-y-auto border-t border-stone-100 p-4 sm:grid-cols-2 xl:grid-cols-3 dark:border-slate-800">
+            @forelse ($attendanceGenderByCourse as $courseGender)
+                <article class="rounded-xl border border-stone-100 p-4 dark:border-slate-800"><div class="flex items-center justify-between gap-3"><h3 class="truncate font-black">{{ $courseGender['course'] }}</h3><span class="text-xs font-bold text-slate-400">{{ $courseGender['total'] }} total</span></div><div class="mt-3 grid grid-cols-2 gap-2"><div class="rounded-lg bg-fuchsia-50 px-3 py-2 dark:bg-fuchsia-400/10"><p class="text-[10px] font-black uppercase text-fuchsia-700 dark:text-fuchsia-300">Hembras</p><p class="mt-1 text-xl font-black text-fuchsia-700 dark:text-fuchsia-300">{{ $courseGender['female'] }}</p></div><div class="rounded-lg bg-sky-50 px-3 py-2 dark:bg-sky-400/10"><p class="text-[10px] font-black uppercase text-sky-700 dark:text-sky-300">Varones</p><p class="mt-1 text-xl font-black text-sky-700 dark:text-sky-300">{{ $courseGender['male'] }}</p></div></div>@if($courseGender['unspecified'] > 0)<p class="mt-2 text-[10px] font-bold text-amber-600">{{ $courseGender['unspecified'] }} sin sexo indicado</p>@endif</article>
+            @empty
+                <p class="py-10 text-center text-sm text-slate-500 sm:col-span-2 xl:col-span-3">No hay cursos disponibles.</p>
+            @endforelse
+        </div>
+    </details>
 
     <article class="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900" data-attendance-roster-status="{{ $attendanceStatus }}">
         <header class="flex items-center justify-between gap-4 border-b border-stone-100 px-5 py-4 dark:border-slate-800"><div><p class="text-[11px] font-black uppercase tracking-[.18em] text-teal-600 dark:text-teal-400">Resumen del curso</p><h2 class="mt-1 text-lg font-black">Estudiantes por estado</h2></div><span class="rounded-full bg-stone-100 px-3 py-1.5 text-xs font-black text-slate-600 dark:bg-slate-800 dark:text-slate-300">{{ $attendanceRoster->count() }} visibles</span></header>
