@@ -313,8 +313,8 @@ class DashboardController extends Controller
                     'pasantia' => $courseStudents->count() - $students,
                     'presentes' => $present,
                     'porcentaje' => $students === 0 ? 0 : round(($present / $students) * 100, 1),
-                    'female' => $eligibleStudents->where('sexo', 'Femenino')->count(),
-                    'male' => $eligibleStudents->where('sexo', 'Masculino')->count(),
+                    'female' => $courseStudents->where('sexo', 'Femenino')->count(),
+                    'male' => $courseStudents->where('sexo', 'Masculino')->count(),
                     'present_female' => $presentStudents->where('sexo', 'Femenino')->count(),
                     'present_male' => $presentStudents->where('sexo', 'Masculino')->count(),
                 ];

@@ -239,10 +239,16 @@ test('attendance charts exclude course internships and individual attendance exc
                 && $regular['pasantia'] === 1
                 && $regular['presentes'] === 1
                 && $regular['porcentaje'] === 100.0
+                && $regular['female'] === 1
+                && $regular['male'] === 1
                 && $internship['matriculados'] === 1
                 && $internship['estudiantes'] === 0
                 && $internship['pasantia'] === 1
-                && $internship['presentes'] === 0;
+                && $internship['presentes'] === 0
+                && $internship['female'] === 1
+                && $internship['male'] === 0
+                && $internship['present_female'] === 0
+                && $internship['present_male'] === 0;
         });
 
     $this->withSession(['user' => [
