@@ -152,10 +152,22 @@ class DeviceController extends Controller
             }
         }
 
-        $this->queueCommand($sourceDevice, 'query_fingerprints', $student, [
-            'user_id' => $student->id_lector,
-            'transfer_target_device_id' => $targetDevice->id,
-        ]);
+        DB::transaction(function () use ($sourceDevice, $targetDevice, $student): void {
+            $sourceDevice->commands()
+                ->where('type', 'query_fingerprints')
+                ->whereIn('status', ['pending', 'processing'])
+                ->update([
+                    'status' => 'failed',
+                    'error' => 'Orden reemplazada por una consulta completa compatible con este firmware.',
+                    'completed_at' => now(),
+                ]);
+
+            $this->queueCommand($sourceDevice, 'query_fingerprints', $student, [
+                'user_id' => $student->id_lector,
+                'query_all' => true,
+                'transfer_target_device_id' => $targetDevice->id,
+            ]);
+        });
 
         return to_route('dashboard.admin.page', 'enrollment')
             ->with('success', "Prueba iniciada: se copiará la huella de {$student->nombre} desde {$sourceDevice->name} hacia {$targetDevice->name}.");

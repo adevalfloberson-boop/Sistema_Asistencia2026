@@ -50,8 +50,13 @@ test('administrator can queue a controlled fingerprint transfer', function () {
         ->and($command->type)->toBe('query_fingerprints')
         ->and($command->payload)->toMatchArray([
             'user_id' => '45',
+            'query_all' => true,
             'transfer_target_device_id' => $target->id,
         ]);
+
+    $this->get('/iclock/getrequest?SN=SOURCE-001')
+        ->assertOk()
+        ->assertSeeText("C:{$command->id}:DATA QUERY FINGERTMP");
 });
 
 test('source response queues an encrypted fingerprint template for the target reader', function () {

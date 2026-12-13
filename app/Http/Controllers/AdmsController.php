@@ -351,7 +351,7 @@ class AdmsController extends Controller
         $userId = trim((string) data_get($command->payload, 'user_id'));
         $fingerIndex = data_get($command->payload, 'finger_index');
 
-        if ($userId === '') {
+        if ($userId === '' || data_get($command->payload, 'query_all') === true) {
             return 'DATA QUERY FINGERTMP';
         }
 
