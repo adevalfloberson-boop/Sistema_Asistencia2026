@@ -89,7 +89,7 @@ test('source response queues an encrypted fingerprint template for the target re
         'requested_by' => 'admin',
     ]);
 
-    $payload = "FP PIN=45\tFID=0\tSize=8\tValid=1\tTMP=AQIDBA==\n";
+    $payload = "FP PIN=45\tFID=0\tSize=4\tValid=1\tTMP=AQIDBA==\n";
     $this->call('POST', '/iclock/cdata?SN=SOURCE-001&table=OPERLOG', [], [], [], [], $payload)
         ->assertOk()
         ->assertSeeText('OK: 1');
@@ -112,7 +112,7 @@ test('source response queues an encrypted fingerprint template for the target re
         ->assertOk();
     $this->get('/iclock/getrequest?SN=TARGET-001')
         ->assertOk()
-        ->assertSeeText("C:{$targetCommands[1]->id}:DATA UPDATE FINGERTMP PIN=45\tFID=0\tSize=8\tValid=1\tTMP=AQIDBA==");
+        ->assertSeeText("C:{$targetCommands[1]->id}:DATA UPDATE FINGERTMP PIN=45\tFID=0\tSize=4\tValid=1\tTMP=AQIDBA==");
     $this->call('POST', '/iclock/devicecmd?SN=TARGET-001', [], [], [], [], "ID={$targetCommands[1]->id}&Return=0&CMD=DATA")
         ->assertOk();
 

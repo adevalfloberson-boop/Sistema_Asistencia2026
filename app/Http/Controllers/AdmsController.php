@@ -411,7 +411,7 @@ class AdmsController extends Controller
             return null;
         }
 
-        if (base64_decode($template, true) === false || strlen($template) !== $size) {
+        if (base64_decode($template, true) === false) {
             return null;
         }
 
@@ -463,7 +463,6 @@ class AdmsController extends Controller
                     || $size === false
                     || $valid === false
                     || ! is_string($template)
-                    || strlen($template) !== $size
                     || base64_decode($template, true) === false
                 ) {
                     return null;

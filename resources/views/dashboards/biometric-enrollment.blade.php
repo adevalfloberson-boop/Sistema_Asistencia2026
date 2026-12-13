@@ -51,6 +51,37 @@
         </form>
     </details>
 
+    @if ($recentCommands->isNotEmpty())
+        <details class="overflow-hidden rounded-2xl border border-stone-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <summary class="cursor-pointer px-5 py-4 text-sm font-black text-slate-700 dark:text-slate-200">Estado de órdenes recientes</summary>
+            <div class="divide-y divide-stone-100 border-t border-stone-200 dark:divide-slate-800 dark:border-slate-800">
+                @foreach ($recentCommands as $command)
+                    @php
+                        $commandLabel = match ($command->type) {
+                            'query_fingerprints' => 'Extraer huella',
+                            'sync_fingerprint' => 'Copiar huella',
+                            'sync_user' => 'Crear usuario',
+                            default => str_replace('_', ' ', $command->type),
+                        };
+                        $commandStatusClass = match ($command->status) {
+                            'completed' => 'text-emerald-700 dark:text-emerald-300',
+                            'failed' => 'text-rose-700 dark:text-rose-300',
+                            default => 'text-amber-700 dark:text-amber-300',
+                        };
+                    @endphp
+                    <div class="grid gap-1 px-5 py-3 text-xs sm:grid-cols-[8rem_minmax(0,1fr)_9rem] sm:items-center">
+                        <span class="font-black {{ $commandStatusClass }}">{{ strtoupper($command->status) }}</span>
+                        <span><strong>{{ $commandLabel }}</strong> · {{ $command->student ? trim($command->student->nombre.' '.$command->student->apellido) : 'Sin estudiante' }} · {{ $command->device?->name }}</span>
+                        <span class="text-slate-400 sm:text-right">{{ $command->created_at?->format('d/m H:i:s') }}</span>
+                        @if ($command->error)
+                            <span class="text-rose-600 sm:col-span-3 dark:text-rose-300">{{ $command->error }}</span>
+                        @endif
+                    </div>
+                @endforeach
+            </div>
+        </details>
+    @endif
+
     <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div class="space-y-6">
             <article class="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
