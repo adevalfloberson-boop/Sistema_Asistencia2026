@@ -123,6 +123,44 @@ class DeviceController extends Controller
         return back()->with('success', "Solicitud de historial enviada a {$device->name}.");
     }
 
+    public function transferFingerprint(Request $request): RedirectResponse
+    {
+        $this->ensureAdministrator();
+
+        $validated = $request->validate([
+            'student_id' => ['required', 'integer', 'exists:students,id'],
+            'source_device_id' => ['required', 'integer', 'exists:biometric_devices,id', 'different:target_device_id'],
+            'target_device_id' => ['required', 'integer', 'exists:biometric_devices,id'],
+            'biometric_consent' => ['accepted'],
+        ]);
+
+        $student = Student::query()->findOrFail($validated['student_id']);
+        $sourceDevice = BiometricDevice::query()->findOrFail($validated['source_device_id']);
+        $targetDevice = BiometricDevice::query()->findOrFail($validated['target_device_id']);
+
+        if ($student->school_id !== $sourceDevice->school_id || $student->school_id !== $targetDevice->school_id) {
+            return back()->withErrors(['biometric_transfer' => 'El estudiante y ambos lectores deben pertenecer a la misma escuela.']);
+        }
+
+        if ($student->id_lector === null || $student->id_lector === '') {
+            return back()->withErrors(['biometric_transfer' => 'El estudiante necesita un ID biométrico para copiar su huella.']);
+        }
+
+        foreach ([$sourceDevice, $targetDevice] as $device) {
+            if (! $device->is_active || ! in_array($device->connection_mode, ['adms', 'hybrid'], true)) {
+                return back()->withErrors(['biometric_transfer' => 'Ambos lectores deben estar activos y conectados mediante ADMS.']);
+            }
+        }
+
+        $this->queueCommand($sourceDevice, 'query_fingerprints', $student, [
+            'user_id' => $student->id_lector,
+            'transfer_target_device_id' => $targetDevice->id,
+        ]);
+
+        return to_route('dashboard.admin.page', 'enrollment')
+            ->with('success', "Prueba iniciada: se copiará la huella de {$student->nombre} desde {$sourceDevice->name} hacia {$targetDevice->name}.");
+    }
+
     public function enroll(Request $request): RedirectResponse
     {
         $this->ensureAdministrator();

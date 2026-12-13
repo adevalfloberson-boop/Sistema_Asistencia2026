@@ -15,6 +15,42 @@
         @endforeach
     </nav>
 
+    <details class="overflow-hidden rounded-2xl border border-sky-200 bg-sky-50/60 dark:border-sky-900 dark:bg-sky-950/20">
+        <summary class="cursor-pointer px-5 py-4 text-sm font-black text-sky-800 dark:text-sky-200">Prueba controlada: copiar una huella entre lectores</summary>
+        <form class="grid gap-4 border-t border-sky-200 p-5 md:grid-cols-3 dark:border-sky-900" action="{{ route('devices.transfer-fingerprint') }}" method="POST">
+            @csrf
+            <label class="text-xs font-black uppercase tracking-wider text-slate-500 md:col-span-3">Estudiante
+                <select class="mt-2 w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-950" name="student_id" required>
+                    <option value="">Seleccionar estudiante</option>
+                    @foreach ($students->whereNotNull('id_lector') as $student)
+                        <option value="{{ $student->id }}">{{ $student->nombre }} {{ $student->apellido }} · {{ $student->curso }} · ID {{ $student->id_lector }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <label class="text-xs font-black uppercase tracking-wider text-slate-500">Lector origen
+                <select class="mt-2 w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-950" name="source_device_id" required>
+                    <option value="">Seleccionar lector</option>
+                    @foreach ($devices->where('is_active', true)->whereIn('connection_mode', ['adms', 'hybrid']) as $device)
+                        <option value="{{ $device->id }}">{{ $device->name }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <label class="text-xs font-black uppercase tracking-wider text-slate-500">Lector destino
+                <select class="mt-2 w-full rounded-xl border border-stone-200 bg-white px-4 py-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-950" name="target_device_id" required>
+                    <option value="">Seleccionar lector</option>
+                    @foreach ($devices->where('is_active', true)->whereIn('connection_mode', ['adms', 'hybrid']) as $device)
+                        <option value="{{ $device->id }}">{{ $device->name }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <div class="flex flex-col justify-end gap-3">
+                <label class="flex items-start gap-2 text-xs leading-5 text-slate-600 dark:text-slate-300"><input class="mt-1 accent-sky-600" type="checkbox" name="biometric_consent" value="1" required><span>Confirmo la transferencia biométrica de esta persona.</span></label>
+                <button class="rounded-xl bg-sky-700 px-4 py-3 text-sm font-black text-white hover:bg-sky-600" type="submit">Copiar huella de prueba</button>
+            </div>
+            <p class="text-xs leading-5 text-slate-500 md:col-span-3">La plantilla se cifra en la base de datos y se elimina del resultado visible. Esta prueba copia usuario y huella; el rostro se probará aparte porque la foto visible no siempre contiene la plantilla facial.</p>
+        </form>
+    </details>
+
     <div class="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div class="space-y-6">
             <article class="overflow-hidden rounded-3xl border border-stone-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">

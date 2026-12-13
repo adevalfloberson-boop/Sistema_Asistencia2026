@@ -10,9 +10,11 @@ use App\Services\AdmsAttendanceProcessor;
 use App\Services\AdmsPayloadParser;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 class AdmsController extends Controller
 {
@@ -81,20 +83,42 @@ class AdmsController extends Controller
                 ->first();
 
             if ($command !== null) {
-                $command->update([
-                    'status' => 'completed',
-                    'result' => $command->type === 'query_face_photo'
-                        ? [
-                            'table' => $table,
-                            'content_type' => $request->header('Content-Type'),
-                            'payload_base64' => base64_encode($payload),
-                        ]
-                        : [
-                            'table' => $table,
-                            'payload' => $payload,
-                        ],
-                    'completed_at' => now(),
-                ]);
+                if ($command->type === 'query_fingerprints' && data_get($command->payload, 'transfer_target_device_id') !== null) {
+                    try {
+                        $transferredTemplates = $this->queueFingerprintTransfer($command, $payload);
+                        $command->update([
+                            'status' => 'completed',
+                            'result' => [
+                                'table' => $table,
+                                'transferred_templates' => $transferredTemplates,
+                                'target_device_id' => (int) data_get($command->payload, 'transfer_target_device_id'),
+                            ],
+                            'completed_at' => now(),
+                        ]);
+                    } catch (RuntimeException $exception) {
+                        $command->update([
+                            'status' => 'failed',
+                            'result' => ['table' => $table],
+                            'error' => $exception->getMessage(),
+                            'completed_at' => now(),
+                        ]);
+                    }
+                } else {
+                    $command->update([
+                        'status' => 'completed',
+                        'result' => $command->type === 'query_face_photo'
+                            ? [
+                                'table' => $table,
+                                'content_type' => $request->header('Content-Type'),
+                                'payload_base64' => base64_encode($payload),
+                            ]
+                            : [
+                                'table' => $table,
+                                'payload' => $payload,
+                            ],
+                        'completed_at' => now(),
+                    ]);
+                }
 
                 $processed = count(array_filter(preg_split('/\r\n|\r|\n/', trim($payload)) ?: []));
             }
@@ -165,6 +189,7 @@ class AdmsController extends Controller
             'enroll' => $this->fingerprintEnrollmentInstruction($command),
             'enroll_face' => $this->faceEnrollmentInstruction($command),
             'sync_face' => $this->facePhotoInstruction($command),
+            'sync_fingerprint' => $this->fingerprintSyncInstruction($command),
             'sync_user' => $this->userSyncInstruction($command),
             'query_users' => 'DATA QUERY USERINFO',
             'query_fingerprints' => $this->fingerprintQueryInstruction($command),
@@ -221,6 +246,16 @@ class AdmsController extends Controller
                         'status' => $returnCode === 0 ? 'enrolled' : 'failed',
                         'enrolled_at' => $returnCode === 0 ? now() : null,
                         'error' => $returnCode === 0 ? null : "El lector devolvió el código {$returnCode} durante el enrolamiento.",
+                    ]);
+            }
+
+            if ($command->type === 'sync_fingerprint') {
+                BiometricEnrollment::query()
+                    ->where('device_command_id', $command->id)
+                    ->update([
+                        'status' => $returnCode === 0 ? 'enrolled' : 'failed',
+                        'enrolled_at' => $returnCode === 0 ? now() : null,
+                        'error' => $returnCode === 0 ? null : "El lector devolvió el código {$returnCode} durante la copia de huella.",
                     ]);
             }
 
@@ -337,6 +372,162 @@ class AdmsController extends Controller
         return $fingerIndex === false
             ? null
             : "DATA QUERY FINGERTMP PIN={$userId}\tFID={$fingerIndex}";
+    }
+
+    private function fingerprintSyncInstruction(DeviceCommand $command): ?string
+    {
+        $userId = trim((string) data_get($command->payload, 'user_id'));
+        $fingerIndex = filter_var(
+            data_get($command->payload, 'finger_index'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 0, 'max_range' => 9]],
+        );
+        $size = filter_var(
+            data_get($command->payload, 'size'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 50000]],
+        );
+        $valid = filter_var(
+            data_get($command->payload, 'valid'),
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 0, 'max_range' => 1]],
+        );
+        $ciphertext = data_get($command->payload, 'template_ciphertext');
+
+        if (
+            $userId === ''
+            || preg_match('/[\s\t\r\n]/', $userId) === 1
+            || $fingerIndex === false
+            || $size === false
+            || $valid === false
+            || ! is_string($ciphertext)
+        ) {
+            return null;
+        }
+
+        try {
+            $template = Crypt::decryptString($ciphertext);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if (base64_decode($template, true) === false || strlen($template) !== $size) {
+            return null;
+        }
+
+        return "DATA UPDATE FINGERTMP PIN={$userId}\tFID={$fingerIndex}\tSize={$size}\tValid={$valid}\tTMP={$template}";
+    }
+
+    private function queueFingerprintTransfer(DeviceCommand $sourceCommand, string $payload): int
+    {
+        $sourceCommand->loadMissing(['device', 'student']);
+        $student = $sourceCommand->student;
+        $sourceDevice = $sourceCommand->device;
+        $targetDevice = BiometricDevice::query()->find((int) data_get($sourceCommand->payload, 'transfer_target_device_id'));
+        $userId = trim((string) data_get($sourceCommand->payload, 'user_id'));
+
+        if ($student === null || $sourceDevice === null || $targetDevice === null) {
+            throw new RuntimeException('No se pudo identificar el estudiante o uno de los lectores de la transferencia.');
+        }
+
+        if ($sourceDevice->id === $targetDevice->id || $sourceDevice->school_id !== $targetDevice->school_id || $student->school_id !== $targetDevice->school_id) {
+            throw new RuntimeException('Los lectores y el estudiante deben pertenecer a la misma escuela.');
+        }
+
+        if (! $targetDevice->is_active || ! in_array($targetDevice->connection_mode, ['adms', 'hybrid'], true)) {
+            throw new RuntimeException('El lector destino debe estar activo y conectado mediante ADMS.');
+        }
+
+        $templates = collect(preg_split('/\r\n|\r|\n/', trim($payload)) ?: [])
+            ->filter()
+            ->map(function (string $line) use ($userId): ?array {
+                if (! str_starts_with(trim($line), 'FP ')) {
+                    return null;
+                }
+
+                $fields = collect(explode("\t", substr(trim($line), 3)))
+                    ->mapWithKeys(function (string $field): array {
+                        [$key, $value] = array_pad(explode('=', $field, 2), 2, null);
+
+                        return $value === null ? [] : [strtoupper(trim($key)) => trim($value)];
+                    });
+
+                $fingerIndex = filter_var($fields->get('FID'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 9]]);
+                $size = filter_var($fields->get('SIZE'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 50000]]);
+                $valid = filter_var($fields->get('VALID', 1), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 1]]);
+                $template = $fields->get('TMP');
+
+                if (
+                    (string) $fields->get('PIN') !== $userId
+                    || $fingerIndex === false
+                    || $size === false
+                    || $valid === false
+                    || ! is_string($template)
+                    || strlen($template) !== $size
+                    || base64_decode($template, true) === false
+                ) {
+                    return null;
+                }
+
+                return [
+                    'finger_index' => $fingerIndex,
+                    'size' => $size,
+                    'valid' => $valid,
+                    'template_ciphertext' => Crypt::encryptString($template),
+                ];
+            })
+            ->filter()
+            ->unique('finger_index')
+            ->values();
+
+        if ($templates->isEmpty()) {
+            throw new RuntimeException("El lector origen no devolvió huellas válidas para el ID {$userId}.");
+        }
+
+        DB::transaction(function () use ($sourceCommand, $student, $targetDevice, $templates, $userId): void {
+            $targetDevice->commands()->create([
+                'student_id' => $student->id,
+                'type' => 'sync_user',
+                'payload' => [
+                    'uid' => $student->id,
+                    'user_id' => $userId,
+                    'name' => trim("{$student->nombre} {$student->apellido}"),
+                    'privilege' => 0,
+                ],
+                'status' => 'pending',
+                'requested_by' => $sourceCommand->requested_by ?: 'biometric-transfer',
+            ]);
+
+            foreach ($templates as $template) {
+                $command = $targetDevice->commands()->create([
+                    'student_id' => $student->id,
+                    'type' => 'sync_fingerprint',
+                    'payload' => [
+                        'user_id' => $userId,
+                        ...$template,
+                    ],
+                    'status' => 'pending',
+                    'requested_by' => $sourceCommand->requested_by ?: 'biometric-transfer',
+                ]);
+
+                BiometricEnrollment::query()->updateOrCreate(
+                    [
+                        'biometric_device_id' => $targetDevice->id,
+                        'student_id' => $student->id,
+                        'finger_index' => $template['finger_index'],
+                    ],
+                    [
+                        'device_command_id' => $command->id,
+                        'user_id' => $userId,
+                        'status' => 'pending',
+                        'enrolled_at' => null,
+                        'error' => null,
+                    ],
+                );
+            }
+        });
+
+        return $templates->count();
     }
 
     private function userSyncInstruction(DeviceCommand $command): ?string
