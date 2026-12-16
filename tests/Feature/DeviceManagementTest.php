@@ -372,6 +372,8 @@ test('device console renders monitoring controls without changing real statuses'
         ->assertSee('Usuarios registrados')
         ->assertSee('data-device-search', escape: false)
         ->assertSee('add-device-dialog')
+        ->assertSee('Eliminar usuarios')
+        ->assertSee(route('devices.delete-users', BiometricDevice::query()->first()), escape: false)
         ->assertSee('Colegio de Consola')
         ->assertSee('Sin comunicación')
         ->assertDontSee('Red global de lectores');
