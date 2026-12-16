@@ -389,7 +389,7 @@ test('device console renders monitoring controls without changing real statuses'
         ->assertSee('Lectores')
         ->assertSee('Monitorea la conectividad')
         ->assertSee('Total de lectores')
-        ->assertSee('Usuarios registrados')
+        ->assertSee('PIN únicos')
         ->assertSee('data-device-search', escape: false)
         ->assertSee('add-device-dialog')
         ->assertSee('Eliminar usuarios')
@@ -416,4 +416,44 @@ test('school administrator device console does not offer an all schools filter',
         ->assertOk()
         ->assertSee('San Patricio')
         ->assertDontSee('Todas las escuelas');
+});
+
+test('device console distinguishes unique pins from physical reader copies', function () {
+    $school = School::query()->create([
+        'code' => 'INVENTORY001',
+        'name' => 'Escuela de inventario',
+    ]);
+    $firstDevice = BiometricDevice::query()->create([
+        'school_id' => $school->id,
+        'key' => 'inventory-one',
+        'name' => 'Lector uno',
+        'serial_number' => 'INVENTORY-001',
+        'connection_mode' => 'adms',
+        'user_count' => 3,
+    ]);
+    $secondDevice = BiometricDevice::query()->create([
+        'school_id' => $school->id,
+        'key' => 'inventory-two',
+        'name' => 'Lector dos',
+        'serial_number' => 'INVENTORY-002',
+        'connection_mode' => 'adms',
+        'user_count' => 3,
+    ]);
+
+    $firstDevice->commands()->create([
+        'type' => 'query_users',
+        'status' => 'completed',
+        'result' => ['user_ids' => ['1', '2', '3']],
+    ]);
+    $secondDevice->commands()->create([
+        'type' => 'query_users',
+        'status' => 'completed',
+        'result' => ['user_ids' => ['1', '3', '4']],
+    ]);
+
+    $this->withSession(administratorSession())
+        ->get(route('dashboard.admin.page', 'devices'))
+        ->assertOk()
+        ->assertSee('PIN únicos')
+        ->assertSee('6 registros físicos · 2 copias repetidas');
 });

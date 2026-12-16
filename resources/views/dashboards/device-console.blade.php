@@ -1,3 +1,8 @@
+@inject('deviceInventorySummaryService', 'App\Services\DeviceInventorySummary')
+@php
+    $inventorySummary = $deviceInventorySummaryService->summarize($devices);
+@endphp
+
 <section id="devices" class="scroll-mt-32 space-y-5" data-device-console>
     <div class="flex flex-col gap-4 border-b border-stone-200 pb-5 sm:flex-row sm:items-end sm:justify-between dark:border-slate-800">
         <div>
@@ -17,7 +22,14 @@
             ['Total de lectores', $deviceSummary['total'], 'text-slate-950 dark:text-white', 'Todos los dispositivos'],
             ['En línea', $deviceSummary['online'], 'text-emerald-600 dark:text-emerald-400', 'Comunicando ahora'],
             ['Sin comunicación', $deviceSummary['offline'], 'text-rose-600 dark:text-rose-400', 'Requieren revisión'],
-            ['Usuarios registrados', $devices->sum('user_count'), 'text-sky-600 dark:text-sky-400', 'En todos los lectores'],
+            [
+                'PIN únicos',
+                $inventorySummary['unique_users'],
+                'text-sky-600 dark:text-sky-400',
+                $inventorySummary['is_exact']
+                    ? number_format($inventorySummary['physical_users']).' registros físicos · '.number_format($inventorySummary['duplicate_copies']).' copias repetidas'
+                    : number_format($inventorySummary['physical_users']).' registros físicos · inventario pendiente',
+            ],
         ] as [$label, $value, $color, $caption])
             <article class="border-stone-200 px-4 py-4 even:border-l lg:border-l lg:first:border-l-0 dark:border-slate-800">
                 <p class="text-xs font-bold text-slate-500 dark:text-slate-400">{{ $label }}</p>
