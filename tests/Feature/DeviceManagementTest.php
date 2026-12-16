@@ -129,11 +129,31 @@ test('administrator can queue a confirmed batch of user deletions for an online 
         ->assertSessionHas('success', 'Se enviaron 4 eliminaciones a Lector origen. El inventario se actualizará al terminar.');
 
     $commands = DeviceCommand::query()->orderBy('id')->get();
-    expect($commands)->toHaveCount(5)
+    expect($commands)->toHaveCount(6)
         ->and($commands->take(4)->pluck('type')->all())->toBe(['delete_user', 'delete_user', 'delete_user', 'delete_user'])
         ->and($commands->take(4)->pluck('payload')->pluck('user_id')->all())->toBe(['124', '125', '144', '145'])
         ->and($commands[0]->student_id)->toBe($student->id)
-        ->and($commands[4]->type)->toBe('inspect');
+        ->and($commands[4]->type)->toBe('inspect')
+        ->and($commands[5]->type)->toBe('query_users');
+});
+
+test('consulting an adms reader also queues an exact user inventory query', function () {
+    $school = School::query()->create(['code' => 'INVENTORY001', 'name' => 'Escuela de inventario']);
+    $device = BiometricDevice::query()->create([
+        'school_id' => $school->id,
+        'key' => 'lector-inventario',
+        'name' => 'Lector inventario',
+        'serial_number' => 'INVENTORY-001',
+        'connection_mode' => 'adms',
+    ]);
+
+    $this->withSession(administratorSession())
+        ->post(route('devices.inspect', $device))
+        ->assertRedirect()
+        ->assertSessionHas('success', 'Consulta de inventario enviada a Lector inventario. Se actualizará al responder.');
+
+    expect($device->commands()->orderBy('id')->pluck('type')->all())
+        ->toBe(['inspect', 'query_users']);
 });
 
 test('batch user deletion requires the exact calculated confirmation', function () {

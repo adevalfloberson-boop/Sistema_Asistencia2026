@@ -275,7 +275,8 @@ test('adms reader can return its user list for a query command', function () {
         ->and($command->fresh()->result)->toMatchArray([
             'table' => 'OPERLOG',
             'payload' => $payload,
-        ]);
+        ])
+        ->and($device->fresh()->user_count)->toBe(2);
 
     $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$command->id}&Return=0&CMD=DATA")
         ->assertOk();
@@ -354,6 +355,7 @@ test('adms reader can delete one user and clear its local enrollment record', fu
         'payload' => ['user_id' => '124'],
         'status' => 'pending',
     ]);
+    $device->update(['user_count' => 31]);
     BiometricEnrollment::query()->create([
         'biometric_device_id' => $device->id,
         'student_id' => $student->id,
@@ -371,7 +373,13 @@ test('adms reader can delete one user and clear its local enrollment record', fu
         ->assertOk();
 
     expect($command->fresh()->status)->toBe('completed')
+        ->and($device->fresh()->user_count)->toBe(30)
         ->and(BiometricEnrollment::query()->where('student_id', $student->id)->exists())->toBeFalse();
+
+    $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$command->id}&Return=0&CMD=DATA")
+        ->assertOk();
+
+    expect($device->fresh()->user_count)->toBe(30);
 });
 
 test('adms reader can return a face photo without storing binary data directly in json', function () {

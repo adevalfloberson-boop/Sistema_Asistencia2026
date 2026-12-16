@@ -102,7 +102,11 @@ class DeviceController extends Controller
         $this->ensureAdministrator();
         $this->queueCommand($device, 'inspect');
 
-        return back()->with('success', "Consulta enviada a {$device->name}. Se actualizará al responder.");
+        if (in_array($device->connection_mode, ['adms', 'hybrid'], true)) {
+            $this->queueCommand($device, 'query_users');
+        }
+
+        return back()->with('success', "Consulta de inventario enviada a {$device->name}. Se actualizará al responder.");
     }
 
     public function synchronizeTime(BiometricDevice $device): RedirectResponse
@@ -195,6 +199,7 @@ class DeviceController extends Controller
 
             if ($queued > 0) {
                 $this->queueCommand($device, 'inspect');
+                $this->queueCommand($device, 'query_users');
             }
         });
 

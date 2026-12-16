@@ -118,6 +118,14 @@ class AdmsController extends Controller
                             ],
                         'completed_at' => now(),
                     ]);
+
+                    if ($command->type === 'query_users') {
+                        preg_match_all('/^USER\s+PIN=(\d+)/mi', $payload, $matches);
+
+                        $device->update([
+                            'user_count' => count(array_unique($matches[1] ?? [])),
+                        ]);
+                    }
                 }
 
                 $processed = count(array_filter(preg_split('/\r\n|\r|\n/', trim($payload)) ?: []));
@@ -267,11 +275,18 @@ class AdmsController extends Controller
                 ]);
             }
 
-            if ($command->type === 'delete_user' && $returnCode === 0 && $command->student_id !== null) {
-                BiometricEnrollment::query()
-                    ->where('biometric_device_id', $device->id)
-                    ->where('student_id', $command->student_id)
-                    ->delete();
+            if ($command->type === 'delete_user' && $returnCode === 0 && $command->wasChanged('status')) {
+                BiometricDevice::query()
+                    ->whereKey($device->id)
+                    ->where('user_count', '>', 0)
+                    ->decrement('user_count');
+
+                if ($command->student_id !== null) {
+                    BiometricEnrollment::query()
+                        ->where('biometric_device_id', $device->id)
+                        ->where('student_id', $command->student_id)
+                        ->delete();
+                }
             }
 
             if ($command->type === 'enroll_face' && $command->student_id !== null) {
