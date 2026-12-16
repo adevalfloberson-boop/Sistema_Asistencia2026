@@ -143,6 +143,7 @@ Route::middleware(['role:superadmin,admin'])->prefix('dashboard/admin')->group(f
             Route::post('/dispositivos/{device}/consultar', [DeviceController::class, 'inspect'])->name('inspect');
             Route::post('/dispositivos/{device}/sincronizar-hora', [DeviceController::class, 'synchronizeTime'])->name('sync-time');
             Route::post('/dispositivos/{device}/jalar-asistencias', [DeviceController::class, 'pullAttendanceLogs'])->name('pull-attendance-logs');
+            Route::post('/dispositivos/{device}/eliminar-usuarios', [DeviceController::class, 'deleteUsers'])->name('delete-users');
             Route::post('/dispositivos/transferir-huella', [DeviceController::class, 'transferFingerprint'])->name('transfer-fingerprint');
             Route::post('/enrolamientos', [DeviceController::class, 'enroll'])->name('enroll');
             Route::post('/enrolamientos/rostro/capturar', [DeviceController::class, 'captureFace'])->name('capture-face');

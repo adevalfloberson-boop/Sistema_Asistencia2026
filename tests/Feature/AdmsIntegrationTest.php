@@ -337,6 +337,43 @@ test('adms reader can receive one user record for synchronization', function () 
     expect($command->fresh()->status)->toBe('completed');
 });
 
+test('adms reader can delete one user and clear its local enrollment record', function () {
+    [$school, $device] = admsDevice();
+    $student = Student::query()->create([
+        'school_id' => $school->id,
+        'matricula' => 'DELETE-USER-124',
+        'nombre' => 'Usuario',
+        'apellido' => 'Trasladado',
+        'curso' => '6to A CPA',
+        'id_lector' => '124',
+    ]);
+    $command = DeviceCommand::query()->create([
+        'biometric_device_id' => $device->id,
+        'student_id' => $student->id,
+        'type' => 'delete_user',
+        'payload' => ['user_id' => '124'],
+        'status' => 'pending',
+    ]);
+    BiometricEnrollment::query()->create([
+        'biometric_device_id' => $device->id,
+        'student_id' => $student->id,
+        'device_command_id' => $command->id,
+        'user_id' => '124',
+        'finger_index' => 0,
+        'status' => 'enrolled',
+    ]);
+
+    $this->get('/iclock/getrequest?SN=M2F123456')
+        ->assertOk()
+        ->assertSeeText("C:{$command->id}:DATA DELETE USERINFO PIN=124");
+
+    $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$command->id}&Return=0&CMD=DATA")
+        ->assertOk();
+
+    expect($command->fresh()->status)->toBe('completed')
+        ->and(BiometricEnrollment::query()->where('student_id', $student->id)->exists())->toBeFalse();
+});
+
 test('adms reader can return a face photo without storing binary data directly in json', function () {
     [, $device] = admsDevice();
     $command = DeviceCommand::query()->create([

@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class DeviceController extends Controller
 {
@@ -121,6 +122,87 @@ class DeviceController extends Controller
         ]);
 
         return back()->with('success', "Solicitud de historial enviada a {$device->name}.");
+    }
+
+    public function deleteUsers(Request $request, BiometricDevice $device): RedirectResponse
+    {
+        $this->ensureAdministrator();
+
+        if (session('user.role') === 'admin') {
+            abort_unless((int) $device->school_id === (int) session('user.school_id'), 403);
+        }
+
+        $validated = $request->validate([
+            'user_ids' => ['required', 'string', 'max:2000'],
+            'confirmation' => ['required', 'string', 'max:50'],
+        ]);
+        $userIds = $this->parseUserIds($validated['user_ids']);
+
+        if ($userIds === null || $userIds === []) {
+            throw ValidationException::withMessages([
+                'user_ids' => 'Escribe entre 1 y 100 PIN válidos. Puedes usar rangos como 124-142 y separarlos con comas.',
+            ]);
+        }
+
+        $expectedConfirmation = 'ELIMINAR '.count($userIds);
+        if (trim($validated['confirmation']) !== $expectedConfirmation) {
+            throw ValidationException::withMessages([
+                'confirmation' => "Para confirmar escribe exactamente: {$expectedConfirmation}",
+            ]);
+        }
+
+        if (! $device->is_active || ! in_array($device->connection_mode, ['adms', 'hybrid'], true)) {
+            throw ValidationException::withMessages([
+                'user_ids' => 'El lector debe estar activo y conectado mediante ADMS.',
+            ]);
+        }
+
+        if ($device->connectionStatus() !== 'online') {
+            throw ValidationException::withMessages([
+                'user_ids' => 'El lector debe aparecer En línea para evitar que la eliminación se ejecute más tarde por sorpresa.',
+            ]);
+        }
+
+        $studentsByUserId = Student::query()
+            ->where('school_id', $device->school_id)
+            ->whereIn('id_lector', $userIds)
+            ->get()
+            ->keyBy(fn (Student $student): string => (string) $student->id_lector);
+        $queued = 0;
+
+        DB::transaction(function () use ($device, $studentsByUserId, $userIds, &$queued): void {
+            $alreadyQueued = $device->commands()
+                ->where('type', 'delete_user')
+                ->whereIn('status', ['pending', 'processing'])
+                ->get(['payload'])
+                ->map(fn ($command): string => (string) data_get($command->payload, 'user_id'))
+                ->filter()
+                ->all();
+
+            foreach ($userIds as $userId) {
+                if (in_array($userId, $alreadyQueued, true)) {
+                    continue;
+                }
+
+                $this->queueCommand(
+                    $device,
+                    'delete_user',
+                    $studentsByUserId->get($userId),
+                    ['user_id' => $userId],
+                );
+                $queued++;
+            }
+
+            if ($queued > 0) {
+                $this->queueCommand($device, 'inspect');
+            }
+        });
+
+        if ($queued === 0) {
+            return back()->with('success', 'Esos PIN ya tienen órdenes de eliminación pendientes en el lector.');
+        }
+
+        return back()->with('success', "Se enviaron {$queued} eliminaciones a {$device->name}. El inventario se actualizará al terminar.");
     }
 
     public function transferFingerprint(Request $request): RedirectResponse
@@ -438,6 +520,50 @@ class DeviceController extends Controller
             'status' => 'pending',
             'requested_by' => session('user.username'),
         ]);
+    }
+
+    /**
+     * @return list<string>|null
+     */
+    private function parseUserIds(string $input): ?array
+    {
+        $tokens = preg_split('/[\s,;]+/u', trim(str_replace(['–', '—'], '-', $input)), -1, PREG_SPLIT_NO_EMPTY);
+        if ($tokens === false || $tokens === []) {
+            return null;
+        }
+
+        $userIds = [];
+        foreach ($tokens as $token) {
+            if (preg_match('/^\d{1,14}$/', $token) === 1) {
+                if ($token === '0') {
+                    return null;
+                }
+
+                $userIds[$token] = $token;
+            } elseif (preg_match('/^(\d{1,14})-(\d{1,14})$/', $token, $matches) === 1) {
+                $start = (int) $matches[1];
+                $end = (int) $matches[2];
+
+                if ($start < 1 || $end < $start || ($end - $start) >= 100) {
+                    return null;
+                }
+
+                for ($userId = $start; $userId <= $end; $userId++) {
+                    $userIds[(string) $userId] = (string) $userId;
+                }
+            } else {
+                return null;
+            }
+
+            if (count($userIds) > 100) {
+                return null;
+            }
+        }
+
+        $userIds = array_values($userIds);
+        usort($userIds, fn (string $left, string $right): int => (int) $left <=> (int) $right);
+
+        return $userIds;
     }
 
     private function uniqueKey(string $name): string

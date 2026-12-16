@@ -87,6 +87,72 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     };
 
+    const initializeDeviceUserDeletion = () => {
+        document.querySelectorAll('[data-device-user-deletion]').forEach((form) => {
+            if (form.dataset.initialized === 'true') {
+                return;
+            }
+
+            form.dataset.initialized = 'true';
+            const userIdsInput = form.querySelector('[data-delete-user-ids]');
+            const confirmationInput = form.querySelector('[data-delete-user-confirmation-input]');
+            const countLabel = form.querySelector('[data-delete-user-count]');
+            const confirmationLabel = form.querySelector('[data-delete-user-confirmation]');
+            const submitButton = form.querySelector('[data-delete-user-submit]');
+
+            const countUserIds = () => {
+                const tokens = userIdsInput.value
+                    .replaceAll('–', '-')
+                    .replaceAll('—', '-')
+                    .trim()
+                    .split(/[\s,;]+/u)
+                    .filter(Boolean);
+                const userIds = new Set();
+                let isValid = tokens.length > 0;
+
+                for (const token of tokens) {
+                    if (/^\d{1,14}$/.test(token) && token !== '0') {
+                        userIds.add(token);
+                    } else {
+                        const range = token.match(/^(\d{1,14})-(\d{1,14})$/);
+                        const start = range ? Number(range[1]) : 0;
+                        const end = range ? Number(range[2]) : 0;
+
+                        if (! range || start < 1 || end < start || (end - start) >= 100) {
+                            isValid = false;
+                            break;
+                        }
+
+                        for (let userId = start; userId <= end; userId++) {
+                            userIds.add(String(userId));
+                        }
+                    }
+
+                    if (userIds.size > 100) {
+                        isValid = false;
+                        break;
+                    }
+                }
+
+                return isValid ? userIds.size : 0;
+            };
+
+            const updateDeletionPreview = () => {
+                const count = countUserIds();
+                const expectedConfirmation = `ELIMINAR ${count}`;
+
+                countLabel.textContent = String(count);
+                confirmationLabel.textContent = expectedConfirmation;
+                confirmationInput.placeholder = expectedConfirmation;
+                submitButton.disabled = count === 0 || confirmationInput.value.trim() !== expectedConfirmation;
+            };
+
+            userIdsInput.addEventListener('input', updateDeletionPreview);
+            confirmationInput.addEventListener('input', updateDeletionPreview);
+            updateDeletionPreview();
+        });
+    };
+
     const initializeBiometricEnrollment = () => {
         const root = document.querySelector('[data-biometric-enrollment]');
 
@@ -512,6 +578,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     applyDeviceConsoleState();
+    initializeDeviceUserDeletion();
     initializeBiometricEnrollment();
     initializeReportStudentSearch();
     initializeGeneratedReports();
@@ -601,6 +668,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             adminPanel.replaceChildren(...refreshedPanel.childNodes);
             applyDeviceConsoleState();
+            initializeDeviceUserDeletion();
             initializeBiometricEnrollment();
             initializeReportStudentSearch();
             initializeGeneratedReports();

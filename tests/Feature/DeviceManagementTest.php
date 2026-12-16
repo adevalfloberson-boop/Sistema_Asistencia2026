@@ -100,6 +100,66 @@ test('administrator can request all attendance logs from an adms device', functi
     ]);
 });
 
+test('administrator can queue a confirmed batch of user deletions for an online adms device', function () {
+    $school = School::query()->create(['code' => 'BULK001', 'name' => 'Escuela de traslado']);
+    $device = BiometricDevice::query()->create([
+        'school_id' => $school->id,
+        'key' => 'lector-origen',
+        'name' => 'Lector origen',
+        'serial_number' => 'BULK-DELETE-001',
+        'connection_mode' => 'adms',
+        'is_active' => true,
+        'last_seen_at' => now(),
+    ]);
+    $student = Student::query()->create([
+        'school_id' => $school->id,
+        'matricula' => 'BULK-STUDENT-124',
+        'nombre' => 'Estudiante',
+        'apellido' => 'Trasladado',
+        'curso' => '6to A CPA',
+        'id_lector' => '124',
+    ]);
+
+    $this->withSession(administratorSession())
+        ->post(route('devices.delete-users', $device), [
+            'user_ids' => '124-125, 144-145',
+            'confirmation' => 'ELIMINAR 4',
+        ])
+        ->assertRedirect()
+        ->assertSessionHas('success', 'Se enviaron 4 eliminaciones a Lector origen. El inventario se actualizará al terminar.');
+
+    $commands = DeviceCommand::query()->orderBy('id')->get();
+    expect($commands)->toHaveCount(5)
+        ->and($commands->take(4)->pluck('type')->all())->toBe(['delete_user', 'delete_user', 'delete_user', 'delete_user'])
+        ->and($commands->take(4)->pluck('payload')->pluck('user_id')->all())->toBe(['124', '125', '144', '145'])
+        ->and($commands[0]->student_id)->toBe($student->id)
+        ->and($commands[4]->type)->toBe('inspect');
+});
+
+test('batch user deletion requires the exact calculated confirmation', function () {
+    $school = School::query()->create(['code' => 'SAFE001', 'name' => 'Escuela protegida']);
+    $device = BiometricDevice::query()->create([
+        'school_id' => $school->id,
+        'key' => 'lector-protegido',
+        'name' => 'Lector protegido',
+        'serial_number' => 'SAFE-DELETE-001',
+        'connection_mode' => 'adms',
+        'is_active' => true,
+        'last_seen_at' => now(),
+    ]);
+
+    $this->withSession(administratorSession())
+        ->from(route('dashboard.admin.page', 'devices'))
+        ->post(route('devices.delete-users', $device), [
+            'user_ids' => '124-142, 144-191',
+            'confirmation' => 'ELIMINAR',
+        ])
+        ->assertRedirect(route('dashboard.admin.page', 'devices'))
+        ->assertSessionHasErrors('confirmation');
+
+    expect(DeviceCommand::query()->count())->toBe(0);
+});
+
 test('administrator can delete a biometric device', function () {
     $school = School::query()->create([
         'code' => 'DELETE001',

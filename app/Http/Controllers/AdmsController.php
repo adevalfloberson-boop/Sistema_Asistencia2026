@@ -191,6 +191,7 @@ class AdmsController extends Controller
             'sync_face' => $this->facePhotoInstruction($command),
             'sync_fingerprint' => $this->fingerprintSyncInstruction($command),
             'sync_user' => $this->userSyncInstruction($command),
+            'delete_user' => $this->userDeleteInstruction($command),
             'query_users' => 'DATA QUERY USERINFO',
             'query_fingerprints' => $this->fingerprintQueryInstruction($command),
             'query_attendance_logs' => $this->attendanceLogQueryInstruction($command),
@@ -264,6 +265,13 @@ class AdmsController extends Controller
                     'face_sync_status' => $returnCode === 0 ? 'synced' : 'failed',
                     'face_synced_at' => $returnCode === 0 ? now() : null,
                 ]);
+            }
+
+            if ($command->type === 'delete_user' && $returnCode === 0 && $command->student_id !== null) {
+                BiometricEnrollment::query()
+                    ->where('biometric_device_id', $device->id)
+                    ->where('student_id', $command->student_id)
+                    ->delete();
             }
 
             if ($command->type === 'enroll_face' && $command->student_id !== null) {
@@ -560,6 +568,17 @@ class AdmsController extends Controller
             ->implode("\t");
 
         return "DATA UPDATE USERINFO {$record}";
+    }
+
+    private function userDeleteInstruction(DeviceCommand $command): ?string
+    {
+        $userId = trim((string) data_get($command->payload, 'user_id'));
+
+        if ($userId === '' || preg_match('/^\d{1,14}$/', $userId) !== 1 || $userId === '0') {
+            return null;
+        }
+
+        return "DATA DELETE USERINFO PIN={$userId}";
     }
 
     private function facePhotoQueryInstruction(DeviceCommand $command): ?string
