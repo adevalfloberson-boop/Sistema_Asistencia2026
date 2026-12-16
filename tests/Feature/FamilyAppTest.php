@@ -124,6 +124,57 @@ test('guardian dashboard shows the date and time of the latest attendance', func
         ->assertSee('Entrada · 4 dic. 2026 · 07:42');
 });
 
+test('guardian dashboard shows the general daily attendance summary and commercial contact', function () {
+    $this->travelTo('2026-12-15 10:00:00');
+    $guardian = Guardian::factory()->create(['email' => 'padre@example.com']);
+    $guardian->students()->attach($this->student->id, ['relationship' => 'father']);
+
+    foreach ([
+        ['2026-12-14 07:30:00', false],
+        ['2026-12-15 08:15:00', true],
+    ] as [$dateTime, $isLate]) {
+        Attendance::query()->create([
+            'school_id' => $this->school->id,
+            'student_id' => $this->student->id,
+            'matricula' => $this->student->matricula,
+            'id_lector' => $this->student->id_lector,
+            'fecha_hora' => $dateTime,
+            'curso' => $this->student->curso,
+            'estado' => 'Entrada',
+            'tipo' => 'Entrada',
+            'is_ignored' => false,
+            'is_late' => $isLate,
+        ]);
+    }
+
+    $session = ['guardian' => ['id' => $guardian->id, 'name' => $guardian->name, 'email' => $guardian->email]];
+
+    $this->withSession($session)
+        ->get(route('families.dashboard'))
+        ->assertOk()
+        ->assertSee('Presente con tardanza')
+        ->assertSee('data-family-present="2"', escape: false)
+        ->assertSee('data-family-late="1"', escape: false)
+        ->assertSee('data-family-absent="20"', escape: false)
+        ->assertSee('data-family-percentage="9.1"', escape: false)
+        ->assertSee('Este porciento (%) es general en base al ponche diario del estudiante.')
+        ->assertSee('Cada asignatura tiene su pase de lista y porciento (%) individual como lo indica la norma de registro académico.')
+        ->assertSee('Contáctanos al 829-601-1429');
+});
+
+test('family child screen marks a school day without an entry as an absence', function () {
+    $this->travelTo('2026-12-15 10:00:00');
+    $guardian = Guardian::factory()->create(['email' => 'padre@example.com']);
+    $guardian->students()->attach($this->student->id, ['relationship' => 'father']);
+    $session = ['guardian' => ['id' => $guardian->id, 'name' => $guardian->name, 'email' => $guardian->email]];
+
+    $this->withSession($session)
+        ->get(route('families.children.show', $this->student))
+        ->assertOk()
+        ->assertSee('Ausente')
+        ->assertSee('bg-rose-500 text-white');
+});
+
 test('guardian dashboard automatically links active students sharing the parent email', function () {
     $guardian = Guardian::factory()->create(['email' => 'padre@example.com']);
     $guardian->students()->attach($this->student->id, ['relationship' => 'father']);
