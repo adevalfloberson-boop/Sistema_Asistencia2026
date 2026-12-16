@@ -275,15 +275,28 @@ test('adms reader can return its user list for a query command', function () {
         ->and($command->fresh()->result)->toMatchArray([
             'table' => 'OPERLOG',
             'payload' => $payload,
+            'user_ids' => ['1', '2'],
         ])
         ->and($device->fresh()->user_count)->toBe(2);
+
+    $secondPayload = "USER PIN=3\tName=María López\tPri=0\n";
+    $this->call('POST', '/iclock/cdata?SN=M2F123456&table=OPERLOG', [], [], [], [], $secondPayload)
+        ->assertOk()
+        ->assertSeeText('OK: 1');
+
+    expect($command->fresh()->result)->toMatchArray([
+        'table' => 'OPERLOG',
+        'payload' => $payload.$secondPayload,
+        'user_ids' => ['1', '2', '3'],
+    ])->and($device->fresh()->user_count)->toBe(3);
 
     $this->call('POST', '/iclock/devicecmd?SN=M2F123456', [], [], [], [], "ID={$command->id}&Return=0&CMD=DATA")
         ->assertOk();
 
     expect($command->fresh()->result)->toMatchArray([
         'table' => 'OPERLOG',
-        'payload' => $payload,
+        'payload' => $payload.$secondPayload,
+        'user_ids' => ['1', '2', '3'],
     ]);
 });
 

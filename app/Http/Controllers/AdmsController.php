@@ -76,11 +76,21 @@ class AdmsController extends Controller
                 default => 'query_fingerprints',
             };
 
-            $command = $device->commands()
-                ->where('type', $commandType)
-                ->where('status', 'processing')
-                ->latest('id')
-                ->first();
+            $commandQuery = $device->commands()->where('type', $commandType);
+
+            if ($commandType === 'query_users') {
+                $commandQuery->where(function ($query): void {
+                    $query->where('status', 'processing')
+                        ->orWhere(function ($query): void {
+                            $query->where('status', 'completed')
+                                ->where('completed_at', '>=', now()->subMinutes(5));
+                        });
+                });
+            } else {
+                $commandQuery->where('status', 'processing');
+            }
+
+            $command = $commandQuery->latest('id')->first();
 
             if ($command !== null) {
                 if ($command->type === 'query_fingerprints' && data_get($command->payload, 'transfer_target_device_id') !== null) {
@@ -103,6 +113,27 @@ class AdmsController extends Controller
                             'completed_at' => now(),
                         ]);
                     }
+                } elseif ($command->type === 'query_users') {
+                    preg_match_all('/^USER\s+PIN=(\d+)/mi', $payload, $matches);
+                    $userIds = array_values(array_unique([
+                        ...data_get($command->result, 'user_ids', []),
+                        ...($matches[1] ?? []),
+                    ]));
+                    $previousPayload = data_get($command->result, 'user_ids') === null
+                        ? ''
+                        : (string) data_get($command->result, 'payload', '');
+
+                    $command->update([
+                        'status' => 'completed',
+                        'result' => [
+                            'table' => $table,
+                            'payload' => $previousPayload.$payload,
+                            'user_ids' => $userIds,
+                        ],
+                        'completed_at' => now(),
+                    ]);
+
+                    $device->update(['user_count' => count($userIds)]);
                 } else {
                     $command->update([
                         'status' => 'completed',
@@ -118,14 +149,6 @@ class AdmsController extends Controller
                             ],
                         'completed_at' => now(),
                     ]);
-
-                    if ($command->type === 'query_users') {
-                        preg_match_all('/^USER\s+PIN=(\d+)/mi', $payload, $matches);
-
-                        $device->update([
-                            'user_count' => count(array_unique($matches[1] ?? [])),
-                        ]);
-                    }
                 }
 
                 $processed = count(array_filter(preg_split('/\r\n|\r|\n/', trim($payload)) ?: []));
