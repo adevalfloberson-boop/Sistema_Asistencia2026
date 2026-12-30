@@ -124,6 +124,7 @@ test('schedule validation rejects invalid time ranges', function () {
 });
 
 test('administrator can manage days without classes for their school', function () {
+    $this->travelTo('2026-12-01 09:00:00');
     $school = School::query()->create(['code' => 'CALENDAR', 'name' => 'Centro Calendario']);
     $admin = User::factory()->create(['role' => 'admin', 'school_id' => $school->id]);
     $session = schoolAdminSession($admin);

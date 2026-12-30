@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Attendance;
 use App\Models\Course;
 use App\Models\School;
+use App\Models\StaffMember;
 use App\Models\Student;
 use App\Models\StudentAttendanceException;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Collection;
@@ -100,6 +102,17 @@ class PublicDashboardController extends Controller
         $total = $students->count();
         $present = $presentStudents->count();
         $late = $lateStudents->count();
+        $teacherIds = User::query()->where('school_id', $school->id)
+            ->where('role', 'teacher')->where('is_active', true)->pluck('id');
+        $supportMembers = StaffMember::query()->where('school_id', $school->id)
+            ->whereNull('teacher_id')->where('is_active', true);
+        $presentStaff = StaffMember::query()->where('school_id', $school->id)
+            ->where('is_active', true)
+            ->whereHas('events', fn ($query) => $query
+                ->where('table_name', 'ATTLOG')->where('processing_status', 'processed')
+                ->whereDate('event_at', today())
+                ->whereHas('device', fn ($deviceQuery) => $deviceQuery->where('school_id', $school->id)))
+            ->get(['id', 'teacher_id']);
 
         $courses = $students->pluck('curso')->filter()->unique()->sort()->values()
             ->map(function (string $course) use ($students, $presentStudentIds): array {
@@ -145,6 +158,10 @@ class PublicDashboardController extends Controller
                 'male' => $students->where('sexo', 'Masculino')->count(),
                 'present_female' => $presentStudents->where('sexo', 'Femenino')->count(),
                 'present_male' => $presentStudents->where('sexo', 'Masculino')->count(),
+                'teachers_present' => $presentStaff->whereIn('teacher_id', $teacherIds)->count(),
+                'teachers_total' => $teacherIds->count(),
+                'support_present' => $presentStaff->whereNull('teacher_id')->count(),
+                'support_total' => $supportMembers->count(),
             ],
             'records' => $records,
             'courses' => $courses,

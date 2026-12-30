@@ -157,6 +157,46 @@ test('overview cards open dialogs and list students absent today', function () {
             && $courses->first()['present_male'] === 1);
 });
 
+test('overview keeps courses in natural order regardless of attendance percentage', function () {
+    $school = School::query()->create(['code' => 'ORDER001', 'name' => 'Escuela de Orden']);
+    $admin = User::factory()->create(['school_id' => $school->id, 'role' => 'admin']);
+
+    foreach (['6to A', '3ro B', '5to A', '3ro A', '4TO A'] as $index => $course) {
+        $student = Student::query()->create([
+            'school_id' => $school->id,
+            'matricula' => 'ORD-'.$index,
+            'nombre' => 'Estudiante',
+            'apellido' => 'Prueba',
+            'curso' => $course,
+            'id_lector' => (string) ($index + 1),
+        ]);
+
+        if ($course === '6to A') {
+            Attendance::query()->create([
+                'school_id' => $school->id,
+                'student_id' => $student->id,
+                'matricula' => $student->matricula,
+                'id_lector' => $student->id_lector,
+                'fecha_hora' => now(),
+                'curso' => $student->curso,
+                'estado' => 'Entrada',
+                'tipo' => 'Entrada',
+            ]);
+        }
+    }
+
+    $this->withSession(['user' => [
+        'id' => $admin->id,
+        'username' => $admin->username,
+        'role' => 'admin',
+        'school_id' => $school->id,
+        'institution_code' => $school->code,
+    ]])->get(route('dashboard.admin'))
+        ->assertOk()
+        ->assertViewHas('asistenciaPorCurso', fn ($courses): bool => $courses->pluck('curso')->all() === ['3ro A', '3ro B', '4TO A', '5to A', '6to A']
+            && $courses->last()['porcentaje'] === 100.0);
+});
+
 test('attendance charts exclude course internships and individual attendance exceptions', function () {
     Carbon::setTestNow('2026-10-05 09:00:00');
     $school = School::query()->create(['code' => 'INTERNSHIP', 'name' => 'Escuela con Pasantías']);
@@ -172,7 +212,7 @@ test('attendance charts exclude course internships and individual attendance exc
         'code' => '5TO-A',
         'name' => '5to A',
     ]);
-    Student::query()->create([
+    $internshipStudent = Student::query()->create([
         'school_id' => $school->id,
         'course_id' => $internshipCourse->id,
         'matricula' => 'PAS-001',
@@ -216,6 +256,17 @@ test('attendance charts exclude course internships and individual attendance exc
         'estado' => 'Entrada',
         'tipo' => 'Entrada',
     ]);
+    Attendance::query()->create([
+        'school_id' => $school->id,
+        'student_id' => $internshipStudent->id,
+        'matricula' => $internshipStudent->matricula,
+        'id_lector' => $internshipStudent->id_lector,
+        'fecha_hora' => now(),
+        'curso' => $internshipStudent->curso,
+        'estado' => 'Entrada',
+        'tipo' => 'Entrada',
+        'is_late' => true,
+    ]);
 
     $response = $this->withSession(['user' => [
         'id' => $admin->id,
@@ -228,8 +279,14 @@ test('attendance charts exclude course internships and individual attendance exc
     $response->assertOk()
         ->assertSee('Las pasantías programadas no se computan como ausencias.')
         ->assertSee('1 en pasantía · excluidos de ausencias')
-        ->assertViewHas('resumen', fn (array $summary): bool => $summary['ausentes_hoy'] === 0
-            && $summary['porcentaje_hoy'] === 100.0)
+        ->assertViewHas('resumen', fn (array $summary): bool => $summary['total_estudiantes'] === 3
+            && $summary['presentes_hoy'] === 2
+            && $summary['ausentes_hoy'] === 1
+            && $summary['porcentaje_hoy'] === 66.7)
+        ->assertViewHas('presentStudentsToday', fn ($students): bool => $students->pluck('id')->sort()->values()->all() === collect([$presentStudent->id, $internshipStudent->id])->sort()->values()->all())
+        ->assertViewHas('lateStudentsToday', fn ($students): bool => $students->pluck('id')->all() === [$internshipStudent->id])
+        ->assertViewHas('overviewGenderSummary', fn (array $summary): bool => $summary['present_female'] === 1
+            && $summary['present_male'] === 1)
         ->assertViewHas('asistenciaPorCurso', function ($courses): bool {
             $regular = $courses->firstWhere('curso', '5to A');
             $internship = $courses->firstWhere('curso', '6to A');
@@ -264,12 +321,12 @@ test('attendance charts exclude course internships and individual attendance exc
         ->assertSee('lg:grid-cols-4', escape: false)
         ->assertViewHas('attendanceRosterSummary', fn (array $summary): bool => $summary === [
             'total' => 3,
-            'present' => 1,
-            'late' => 0,
+            'present' => 2,
+            'late' => 1,
             'absent' => 0,
-            'exempt' => 2,
+            'exempt' => 1,
         ])
-        ->assertViewHas('attendanceRoster', fn ($roster): bool => $roster->where('status', 'exempt')->count() === 2
+        ->assertViewHas('attendanceRoster', fn ($roster): bool => $roster->where('status', 'exempt')->count() === 1
             && $roster->where('status', 'absent')->isEmpty())
         ->assertViewHas('attendanceGenderByCourse', function ($courses): bool {
             $regular = $courses->firstWhere('course', '5to A');

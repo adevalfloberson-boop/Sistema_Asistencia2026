@@ -53,10 +53,11 @@
                     ['enrollment', 'Registro de huellas', 'M12 11a3 3 0 100-6 3 3 0 000 6zm-6 9v-2a6 6 0 0112 0v2M5 12a8 8 0 0114-5M4 16a10 10 0 0116-7'],
                     ['students', 'Estudiantes', 'M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m14-11a4 4 0 100-8 4 4 0 000 8zm3 11v-2a4 4 0 00-3-3.87'],
                     ['courses', 'Cursos y áreas', 'M3 5h18v14H3V5zm4 0v14m10-14v14M7 10h10'],
-                    ['teachers', 'Docentes', 'M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m8-11a4 4 0 100-8 4 4 0 000 8zm5-4h3m-1.5-1.5v3'],
+                    ['teachers', 'Docentes y personal', 'M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m8-11a4 4 0 100-8 4 4 0 000 8zm5-4h3m-1.5-1.5v3'],
                     ['settings', 'Configuración', 'M12 15.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7zm7.4-3.5a7.8 7.8 0 00-.1-1l2-1.6-2-3.4-2.5 1a8.3 8.3 0 00-1.7-1L14.7 3h-4l-.4 3a8.3 8.3 0 00-1.7 1L6.1 6l-2 3.4 2 1.6a7.8 7.8 0 000 2L4.1 14.6l2 3.4 2.5-1a8.3 8.3 0 001.7 1l.4 3h4l.4-3a8.3 8.3 0 001.7-1l2.5 1 2-3.4-2-1.6a7.8 7.8 0 00.1-1z'],
                     ['attendance', 'Actividad en vivo', 'M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z'],
                     ['reports', 'Reportes', 'M4 19V5a2 2 0 012-2h8l6 6v10a2 2 0 01-2 2H6a2 2 0 01-2-2zm9-16v6h6M8 14h8M8 17h5'],
+                    ['announcements', 'Avisos a familias', 'M4 6h16v12H4zM4 6l8 7 8-7'],
                 ] as [$anchor, $label, $path])
                     <a class="group flex items-center gap-3 rounded-xl px-3 py-3 font-semibold text-teal-100/70 transition hover:bg-white/10 hover:text-white {{ $activePage === $anchor ? 'bg-white/10 text-white' : '' }}" href="{{ $anchor === 'overview' ? route($dashboardBaseRoute) : route($dashboardPageRoute, $anchor) }}">
                         <svg class="h-5 w-5 text-teal-300 transition group-hover:text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="{{ $path }}"/></svg>{{ $label }}
@@ -94,7 +95,7 @@
                     </div>
                 </div>
                 <nav class="no-scrollbar flex gap-1 overflow-x-auto border-t border-stone-200/70 px-4 py-2 text-xs font-bold lg:hidden dark:border-slate-800">
-                    @foreach ([['overview', 'Resumen'], ['devices', 'Lectores'], ['enrollment', 'Huellas'], ['students', 'Estudiantes'], ['attendance', 'En vivo'], ['reports', 'Reportes']] as [$anchor, $label])
+                    @foreach ([['overview', 'Resumen'], ['devices', 'Lectores'], ['enrollment', 'Huellas'], ['students', 'Estudiantes'], ['teachers', 'Personal'], ['attendance', 'En vivo'], ['reports', 'Reportes'], ['announcements', 'Avisos']] as [$anchor, $label])
                         <a class="whitespace-nowrap rounded-lg px-3 py-2 text-slate-500 hover:bg-teal-50 hover:text-teal-700 dark:text-slate-400 dark:hover:bg-teal-950" href="{{ $anchor === 'overview' ? route($dashboardBaseRoute) : route($dashboardPageRoute, $anchor) }}">{{ $label }}</a>
                     @endforeach
                 </nav>
@@ -261,6 +262,10 @@
 
                 @if ($activePage === 'reports')
                     @include('dashboards.reports')
+                @endif
+
+                @if ($activePage === 'announcements')
+                    @include('dashboards.school-announcements')
                 @endif
 
                 @if ($activePage === 'attendance' && false)

@@ -33,6 +33,11 @@ class Guardian extends Authenticatable
             ->withTimestamps();
     }
 
+    public function schoolAnnouncements(): BelongsToMany
+    {
+        return $this->belongsToMany(SchoolAnnouncement::class, 'guardian_school_announcement');
+    }
+
     public function deviceTokens(): HasMany
     {
         return $this->hasMany(GuardianDeviceToken::class);

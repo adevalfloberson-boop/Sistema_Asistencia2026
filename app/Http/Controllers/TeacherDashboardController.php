@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Attendance;
 use App\Models\ClassAttendanceVerification;
 use App\Models\ClassSession;
+use App\Models\EarlyDepartureAuthorization;
 use App\Models\Student;
 use App\Models\User;
 use Carbon\Carbon;
@@ -57,7 +58,8 @@ class TeacherDashboardController extends Controller
 
         $campusRecords = $this->campusRecords($students, $selectedDate);
         $verifications = $classSession?->verifications->keyBy('student_id') ?? collect();
-        $roster = $students->map(function (Student $student) use ($campusRecords, $verifications): array {
+        $departures = EarlyDepartureAuthorization::query()->whereIn('student_id', $students->pluck('id'))->whereDate('authorized_for', $selectedDate)->whereNotNull('used_at')->get()->keyBy('student_id');
+        $roster = $students->map(function (Student $student) use ($campusRecords, $verifications, $departures, $classSession): array {
             $lastCampusRecord = $campusRecords->get($student->id);
             $campusStatus = match ($lastCampusRecord?->tipo) {
                 'Entrada' => 'on_campus',
@@ -70,6 +72,7 @@ class TeacherDashboardController extends Controller
                 'campus_status' => $campusStatus,
                 'campus_time' => $lastCampusRecord?->fecha_hora,
                 'verification' => $verifications->get($student->id),
+                'early_departure' => $classSession && $departures->get($student->id)?->used_at?->lte($classSession->scheduled_at) ? $departures->get($student->id) : null,
             ];
         });
 
@@ -101,7 +104,7 @@ class TeacherDashboardController extends Controller
                 ->get();
         $reportedClassCount = $monthlySessions->count();
         $monthlyVerifications = $monthlySessions->flatMap->verifications->groupBy('student_id');
-        $monthlyReport = $students->map(function (Student $student) use ($monthlySessions, $monthlyVerifications, $reportedClassCount): array {
+        $monthlyReport = $students->map(function (Student $student) use ($monthlySessions, $monthlyVerifications, $reportedClassCount, $departures, $classSession): array {
             $studentVerifications = $monthlyVerifications->get($student->id, collect());
             $verificationsBySession = $studentVerifications->keyBy('class_session_id');
             $statuses = $studentVerifications->pluck('status');
@@ -122,6 +125,7 @@ class TeacherDashboardController extends Controller
                 'excused' => $excused,
                 'absent' => $absent,
                 'classified' => $statuses->count(),
+                'early_departure' => $classSession && $departures->get($student->id)?->used_at?->lte($classSession->scheduled_at) ? $departures->get($student->id) : null,
                 'daily_statuses' => $monthlySessions->map(function (ClassSession $session) use ($verificationsBySession): array {
                     $status = $verificationsBySession->get($session->id)?->status;
                     $inputStatus = match ($status) {

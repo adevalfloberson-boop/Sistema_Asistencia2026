@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AdmsEvent;
 use App\Models\BiometricDevice;
+use App\Models\StaffMember;
 use App\Models\Student;
 use Carbon\Carbon;
 
@@ -53,6 +54,26 @@ class AdmsAttendanceProcessor
             ->first();
 
         if ($student === null) {
+            $staffMember = StaffMember::query()
+                ->where('school_id', $device->school_id)
+                ->where('id_lector', $event['user_id'])
+                ->where('is_active', true)
+                ->where('pin_assigned_at', '<=', $event['event_at'])
+                ->where(fn ($query) => $query->whereNull('teacher_id')
+                    ->orWhereHas('teacher', fn ($teacherQuery) => $teacherQuery
+                        ->where('school_id', $device->school_id)->where('role', 'teacher')->where('is_active', true)))
+                ->first();
+
+            if ($staffMember !== null) {
+                $admsEvent->update([
+                    'staff_member_id' => $staffMember->id,
+                    'processing_status' => 'processed',
+                    'error' => null,
+                ]);
+
+                return $admsEvent->fresh();
+            }
+
             $admsEvent->update([
                 'processing_status' => 'unmatched',
                 'error' => "ID biométrico {$event['user_id']} no registrado en esta escuela.",

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AttendanceInsightAlert;
 use App\Models\Guardian;
 use App\Models\Student;
 use App\Services\GuardianAttendanceService;
@@ -37,6 +38,11 @@ class FamilyDashboardController extends Controller
         return view('families.dashboard', [
             'guardian' => $guardian,
             'students' => $students,
+            'schoolAnnouncements' => $guardian->schoolAnnouncements()->with('school')->whereHas('school', fn ($query) => $query->where('is_active', true))->latest('school_announcements.created_at')->limit(2)->get(),
+            'attendanceAlerts' => AttendanceInsightAlert::query()->with('student')
+                ->whereIn('student_id', $students->modelKeys())
+                ->where(fn ($query) => $query->whereNull('resolved_on')->orWhere('last_seen_on', '>=', today()->subDays(30)->toDateString()))
+                ->latest('last_seen_on')->limit(20)->get(),
             'webPushPublicKey' => config('services.web_push.public_key'),
         ]);
     }
@@ -52,6 +58,16 @@ class FamilyDashboardController extends Controller
             'portal' => $this->attendanceService->forStudent($student),
             'webPushPublicKey' => config('services.web_push.public_key'),
         ]);
+    }
+
+    public function announcements(Request $request): View
+    {
+        $guardian = $this->guardian($request);
+        $announcements = $guardian->schoolAnnouncements()->with('school')
+            ->whereHas('school', fn ($query) => $query->where('is_active', true))
+            ->latest('school_announcements.created_at')->paginate(20);
+
+        return view('families.announcements', compact('announcements'));
     }
 
     public function activity(Request $request, Student $student): JsonResponse

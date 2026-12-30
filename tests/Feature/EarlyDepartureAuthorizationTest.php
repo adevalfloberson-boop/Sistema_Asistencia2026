@@ -18,14 +18,15 @@ beforeEach(function (): void {
 });
 
 test('public school link authorizes several students for the current day', function () {
-    $this->post(route('public.early-departures.store', $this->school->early_departure_token), [
+    $admin = User::factory()->create(['school_id' => $this->school->id, 'role' => 'admin', 'name' => 'Secretaria del Centro']);
+    $this->withSession(['user' => ['id' => $admin->id]])->post(route('public.early-departures.store', $this->school->early_departure_token), [
         'student_ids' => [$this->student->id, $this->secondStudent->id],
         'authorized_by_name' => 'María Secretaría',
         'reason' => 'Cita médica',
     ])->assertRedirect();
 
     expect(EarlyDepartureAuthorization::query()->count())->toBe(2)
-        ->and(EarlyDepartureAuthorization::query()->where('authorized_by_name', 'María Secretaría')->count())->toBe(2);
+        ->and(EarlyDepartureAuthorization::query()->where('authorized_by_name', $admin->name)->count())->toBe(2);
 
     $this->get(route('public.early-departures.show', $this->school->early_departure_token))
         ->assertOk()->assertSee('Ana Pérez')->assertSee('Luis Díaz')->assertSee('Autorizado');

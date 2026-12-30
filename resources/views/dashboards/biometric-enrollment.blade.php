@@ -8,6 +8,51 @@
         </div>
     </header>
 
+    <details class="overflow-hidden rounded-2xl border border-teal-200 bg-white shadow-sm dark:border-teal-900 dark:bg-slate-900" data-staff-enrollment>
+        <summary class="cursor-pointer px-5 py-4">
+            <span class="block text-[11px] font-black uppercase tracking-[.18em] text-teal-600 dark:text-teal-400">Docentes y personal de apoyo</span>
+            <span class="mt-1 block text-lg font-black">Registrar biometría del personal</span>
+            <span class="mt-1 block text-xs text-slate-500">Selecciona el docente o empleado, su lector y el tipo de captura.</span>
+        </summary>
+        <form class="grid gap-4 border-t border-stone-200 p-5 sm:grid-cols-2 dark:border-slate-800" action="{{ route('staff.enroll') }}" method="POST">
+            @csrf
+            <label class="text-xs font-black uppercase tracking-wider text-slate-500 sm:col-span-2">Persona
+                <select class="mt-2 w-full rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-950" name="staff_member_id" required>
+                    <option value="">Seleccionar docente o personal de apoyo</option>
+                    <optgroup label="Docentes">
+                        @foreach ($teachers as $teacher)
+                            <option value="{{ $teacher->staffMember?->id }}" @disabled(! $teacher->staffMember?->id_lector)>{{ $teacher->name }} · ID {{ $teacher->staffMember?->id_lector ?: 'pendiente de asignación' }}</option>
+                        @endforeach
+                    </optgroup>
+                    <optgroup label="Personal de apoyo">
+                        @foreach ($supportStaff as $member)
+                            <option value="{{ $member->id }}" @disabled(! $member->id_lector)>{{ $member->name }} · {{ $member->job_title }} · ID {{ $member->id_lector ?: 'pendiente de asignación' }}</option>
+                        @endforeach
+                    </optgroup>
+                </select>
+            </label>
+            <label class="text-xs font-black uppercase tracking-wider text-slate-500">Lector ADMS
+                <select class="mt-2 w-full rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-950" name="biometric_device_id" required>
+                    <option value="">Seleccionar lector</option>
+                    @foreach ($devices->where('is_active', true)->whereIn('connection_mode', ['adms', 'hybrid']) as $device)
+                        <option value="{{ $device->id }}">{{ $device->name }} · {{ $statusMeta[$device->connectionStatus()][0] }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <label class="text-xs font-black uppercase tracking-wider text-slate-500">Tipo de biometría
+                <select class="mt-2 w-full rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-950" name="biometric_type" required data-staff-biometric-type><option value="fingerprint">Huella digital</option><option value="face">Rostro en el lector</option></select>
+            </label>
+            <label class="text-xs font-black uppercase tracking-wider text-slate-500" data-staff-finger-field>Dedo
+                <select class="mt-2 w-full rounded-xl border border-stone-200 bg-stone-50 px-4 py-3 text-sm font-bold dark:border-slate-700 dark:bg-slate-950" name="finger_index" required>@foreach ($fingerNames as $index => $finger)<option value="{{ $index }}">{{ $finger }}</option>@endforeach</select>
+            </label>
+            <label class="flex items-center gap-2 text-xs font-bold text-slate-500"><input type="checkbox" name="biometric_consent" value="1" required class="accent-teal-600"> Confirmo la autorización de la persona para registrar su biometría.</label>
+            <div class="flex flex-wrap items-center justify-between gap-3 sm:col-span-2">
+                <a class="text-xs font-black text-teal-600 dark:text-teal-300" href="{{ route('dashboard.admin.page', 'teachers') }}">Asignar ID o registrar personal →</a>
+                <button type="submit" class="rounded-xl bg-teal-700 px-5 py-3 text-sm font-black text-white">Iniciar captura en el lector</button>
+            </div>
+        </form>
+    </details>
+
     <nav class="relative grid grid-cols-3 rounded-2xl border border-stone-200 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-900" aria-label="Progreso del registro biométrico">
         <div class="absolute left-[16.66%] right-[16.66%] top-7 h-px bg-stone-200 dark:bg-slate-700"></div>
         @foreach ([['person', '1', 'Persona'], ['biometry', '2', 'Biometría'], ['capture', '3', 'Captura']] as [$step, $number, $label])
@@ -71,7 +116,7 @@
                     @endphp
                     <div class="grid gap-1 px-5 py-3 text-xs sm:grid-cols-[8rem_minmax(0,1fr)_9rem] sm:items-center">
                         <span class="font-black {{ $commandStatusClass }}">{{ strtoupper($command->status) }}</span>
-                        <span><strong>{{ $commandLabel }}</strong> · {{ $command->student ? trim($command->student->nombre.' '.$command->student->apellido) : 'Sin estudiante' }} · {{ $command->device?->name }}</span>
+                        <span><strong>{{ $commandLabel }}</strong> · {{ $command->student ? trim($command->student->nombre.' '.$command->student->apellido) : (data_get($command->payload, 'staff_member_id') ? data_get($command->payload, 'name').' · Personal' : 'Sin estudiante') }} · {{ $command->device?->name }}</span>
                         <span class="text-slate-400 sm:text-right">{{ $command->created_at?->format('d/m H:i:s') }}</span>
                         @if ($command->error)
                             <span class="text-rose-600 sm:col-span-3 dark:text-rose-300">{{ $command->error }}</span>
@@ -88,7 +133,7 @@
                 <div class="border-b border-stone-100 px-5 py-5 sm:px-7 dark:border-slate-800"><div class="flex items-center gap-3"><span class="flex h-10 w-10 items-center justify-center rounded-2xl bg-teal-100 text-sm font-black text-teal-700 dark:bg-teal-400/10 dark:text-teal-300">1</span><div><p class="text-[11px] font-black uppercase tracking-[.18em] text-teal-600 dark:text-teal-400">Persona</p><h2 class="mt-0.5 text-lg font-black">Selecciona a quién registrarás</h2></div></div></div>
 
                 <div class="p-5 sm:p-7" data-person-search-panel>
-                    <label class="block text-xs font-black uppercase tracking-wider text-slate-500" for="biometric-person-search">Buscar estudiante o persona</label>
+                    <label class="block text-xs font-black uppercase tracking-wider text-slate-500" for="biometric-person-search">Buscar estudiante</label>
                     <div class="mt-2 grid gap-3 sm:grid-cols-[minmax(0,1fr)_16rem]">
                         <div class="relative"><svg class="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m21 21-4.35-4.35M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0Z"/></svg><input id="biometric-person-search" class="w-full rounded-2xl border border-stone-200 bg-stone-50 py-3.5 pl-12 pr-4 text-sm font-semibold outline-none transition focus:border-teal-500 focus:ring-4 focus:ring-teal-500/10 dark:border-slate-700 dark:bg-slate-950" data-biometric-person-search placeholder="Nombre, matrícula o ID biométrico..." autocomplete="off"></div>
                         <label class="sr-only" for="biometric-course-filter">Filtrar por curso</label>

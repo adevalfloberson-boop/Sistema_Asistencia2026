@@ -21,6 +21,7 @@ class School extends Model
         'primary_color',
         'public_dashboard_token',
         'early_departure_token',
+        'attendance_insight_settings',
         'attendance_cooldown_minutes',
         'attendance_entry_time',
         'attendance_exit_time',
@@ -36,8 +37,14 @@ class School extends Model
             'attendance_exit_time' => 'datetime:H:i',
             'attendance_late_grace_minutes' => 'integer',
             'active_modules' => 'array',
+            'attendance_insight_settings' => 'array',
             'is_active' => 'boolean',
         ];
+    }
+
+    public function insightSettings(): array
+    {
+        return array_replace(config('attendance.insights'), $this->attendance_insight_settings ?? []);
     }
 
     public function devices(): HasMany

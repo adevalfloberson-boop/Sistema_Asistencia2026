@@ -161,6 +161,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         root.dataset.initialized = 'true';
+        const staffType = root.querySelector('[data-staff-biometric-type]');
+        if (staffType) {
+            const field = root.querySelector('[data-staff-finger-field]');
+            const finger = field.querySelector('select');
+            const updateStaffFinger = () => {
+                const isFingerprint = staffType.value === 'fingerprint';
+                field.classList.toggle('hidden', ! isFingerprint);
+                finger.disabled = ! isFingerprint;
+                finger.required = isFingerprint;
+            };
+            staffType.addEventListener('change', updateStaffFinger);
+            updateStaffFinger();
+        }
         const fingerNames = [
             'Pulgar derecho',
             'Índice derecho',
@@ -470,6 +483,50 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
 
+    const personnelFilters = new Map();
+    const normalizePersonnelSearch = (value) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase().trim();
+
+    const initializePersonnelFilters = () => {
+        document.querySelectorAll('[data-personnel-filter]').forEach((section) => {
+            if (section.dataset.initialized === 'true') return;
+            section.dataset.initialized = 'true';
+
+            const search = section.querySelector('[data-personnel-search]');
+            const status = section.querySelector('[data-personnel-status]');
+            const rows = section.querySelectorAll('[data-personnel-row]');
+            const count = section.querySelector('[data-personnel-count]');
+            const empty = section.querySelector('[data-personnel-empty]');
+            const initialEmpty = section.querySelector('[data-personnel-initial-empty]');
+            const key = section.dataset.personnelFilter;
+            const saved = personnelFilters.get(key);
+
+            search.value = saved?.search ?? '';
+            status.value = saved?.status ?? '';
+
+            const applyFilters = () => {
+                personnelFilters.set(key, { search: search.value, status: status.value });
+                const terms = normalizePersonnelSearch(search.value).split(/\s+/).filter(Boolean);
+                let visible = 0;
+                rows.forEach((row) => {
+                    const searchable = normalizePersonnelSearch(row.dataset.personnelSearchValue);
+                    const matches = terms.every((term) => searchable.includes(term))
+                        && (! status.value || row.dataset.personnelState === status.value);
+                    row.classList.toggle('hidden', ! matches);
+                    visible += matches ? 1 : 0;
+                });
+
+                count.textContent = `${visible} de ${rows.length} registros`;
+                const filtered = terms.length > 0 || status.value !== '';
+                empty.classList.toggle('hidden', visible > 0 || ! filtered);
+                initialEmpty?.classList.toggle('hidden', filtered);
+            };
+
+            search.addEventListener('input', applyFilters);
+            status.addEventListener('change', applyFilters);
+            applyFilters();
+        });
+    };
+
     const initializeOverviewRosterFilters = () => {
         document.querySelectorAll('[data-overview-roster]').forEach((container) => {
             if (container.dataset.initialized === 'true') {
@@ -583,6 +640,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initializeReportStudentSearch();
     initializeGeneratedReports();
     initializeOverviewRosterFilters();
+    initializePersonnelFilters();
 
     const adminPanel = document.querySelector('[data-admin-async-panel]');
 
@@ -616,9 +674,17 @@ document.addEventListener('DOMContentLoaded', () => {
         const hasFocusedField = activeElement
             && adminPanel.contains(activeElement)
             && activeElement.matches('input:not([type="hidden"]), select, textarea, [contenteditable="true"]');
+        const announcementComposer = adminPanel.querySelector('[data-announcement-composer]');
+        const hasAnnouncementDraft = announcementComposer && (
+            announcementComposer.querySelector('[name="title"]')?.value.trim()
+            || announcementComposer.querySelector('[name="message"]')?.value.trim()
+            || announcementComposer.querySelector('[name="audience"][value="courses"]:checked')
+            || announcementComposer.querySelector('[name="course_ids[]"]:checked')
+        );
 
         return hasFocusedField
-            || Boolean(adminPanel.querySelector('details[data-device-actions][open], dialog[open]'));
+            || Boolean(hasAnnouncementDraft)
+            || Boolean(adminPanel.querySelector('details[data-device-actions][open], [data-personnel-filter] details[open], [data-staff-enrollment][open], dialog[open]'));
     };
 
     const refreshAdminPanel = async () => {
@@ -666,6 +732,12 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
+            if (isAdministratorEditing()) {
+                updateSyncState('paused');
+
+                return;
+            }
+
             adminPanel.replaceChildren(...refreshedPanel.childNodes);
             applyDeviceConsoleState();
             initializeDeviceUserDeletion();
@@ -673,6 +745,7 @@ document.addEventListener('DOMContentLoaded', () => {
             initializeReportStudentSearch();
             initializeGeneratedReports();
             initializeOverviewRosterFilters();
+            initializePersonnelFilters();
 
             const currentSidebarSummary = document.querySelector('[data-admin-sidebar-summary]');
             const refreshedSidebarSummary = refreshedDocument.querySelector('[data-admin-sidebar-summary]');

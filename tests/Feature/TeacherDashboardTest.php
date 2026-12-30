@@ -4,6 +4,7 @@ use App\Models\Attendance;
 use App\Models\ClassAttendanceVerification;
 use App\Models\ClassSession;
 use App\Models\Course;
+use App\Models\EarlyDepartureAuthorization;
 use App\Models\School;
 use App\Models\Student;
 use App\Models\User;
@@ -379,4 +380,18 @@ test('teacher monthly report converts each three tardies and excuses into one ab
                     'P', 'P', 'T', 'T', 'T', 'P', 'P', 'E', 'E', 'A', 'P', 'P', 'P', 'E',
                 ];
         });
+});
+
+test('authorized early departure warns only classes scheduled after the actual exit', function () {
+    ['school' => $school, 'teacher' => $teacher, 'course' => $course, 'student' => $student] = teacherPanelFixture();
+    $session = ClassSession::factory()->create(['course_id' => $course->id, 'teacher_id' => $teacher->id, 'scheduled_at' => today()->addHours(9)]);
+    EarlyDepartureAuthorization::query()->create(['school_id' => $school->id, 'student_id' => $student->id, 'authorized_for' => today(), 'authorized_by_name' => 'Secretaria', 'used_at' => today()->addHours(10)]);
+    $verification = ClassAttendanceVerification::factory()->create(['class_session_id' => $session->id, 'student_id' => $student->id, 'teacher_id' => $teacher->id, 'status' => 'present']);
+
+    $this->withSession(teacherPanelSession($teacher, $school))->get(route('dashboard.docente', ['course' => $course->id]))->assertOk()->assertDontSee('Puede marcar E');
+    $session->update(['scheduled_at' => today()->addHours(11)]);
+    $this->withSession(teacherPanelSession($teacher, $school))->get(route('dashboard.docente', ['course' => $course->id]))->assertOk()->assertSee('Puede marcar E');
+    expect($verification->fresh()->status)->toBe('present');
+    $this->withSession(teacherPanelSession($teacher, $school))->post(route('teacher.verifications.roster'), ['class_session_id' => $session->id, 'attendance' => [$student->id => 'excused']])->assertRedirect();
+    expect($verification->fresh()->status)->toBe('excused');
 });

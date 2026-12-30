@@ -8,6 +8,7 @@ use App\Models\BiometricEnrollment;
 use App\Models\Course;
 use App\Models\DeviceCommand;
 use App\Models\School;
+use App\Models\StaffMember;
 use App\Models\Student;
 use App\Models\User;
 use Closure;
@@ -35,12 +36,12 @@ class EnsureSchoolAdministration
             abort_unless($request->integer('school_id') === $schoolId, 403);
         }
 
-        foreach (['school', 'student', 'course', 'teacher', 'device', 'enrollment', 'command', 'attendance'] as $parameter) {
+        foreach (['school', 'student', 'course', 'teacher', 'staffMember', 'device', 'enrollment', 'command', 'attendance'] as $parameter) {
             $resource = $request->route($parameter);
             $resourceSchoolId = match (true) {
                 $resource instanceof School => $resource->id,
                 $resource instanceof Student, $resource instanceof Course, $resource instanceof User, $resource instanceof BiometricDevice => $resource->school_id,
-                $resource instanceof Attendance => $resource->school_id,
+                $resource instanceof Attendance, $resource instanceof StaffMember => $resource->school_id,
                 $resource instanceof BiometricEnrollment => $resource->device?->school_id,
                 $resource instanceof DeviceCommand => $resource->device?->school_id,
                 default => null,

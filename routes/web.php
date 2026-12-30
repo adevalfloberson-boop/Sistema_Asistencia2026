@@ -3,6 +3,7 @@
 use App\Http\Controllers\AdmsController;
 use App\Http\Controllers\AntigravityDesignController;
 use App\Http\Controllers\AttendanceExcuseController;
+use App\Http\Controllers\AttendanceInsightSettingsController;
 use App\Http\Controllers\AttendanceReportExportController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BiometricAgentController;
@@ -13,17 +14,20 @@ use App\Http\Controllers\DeviceController;
 use App\Http\Controllers\EarlyDepartureLinkController;
 use App\Http\Controllers\FamilyAuthController;
 use App\Http\Controllers\FamilyDashboardController;
+use App\Http\Controllers\FamilyExcuseController;
 use App\Http\Controllers\FamilyPushSubscriptionController;
 use App\Http\Controllers\GuardianPortalController;
 use App\Http\Controllers\InternshipScheduleController;
 use App\Http\Controllers\PublicDashboardController;
 use App\Http\Controllers\PublicEarlyDepartureController;
+use App\Http\Controllers\SchoolAnnouncementController;
 use App\Http\Controllers\SchoolMailPreviewController;
 use App\Http\Controllers\SchoolMailSettingsController;
 use App\Http\Controllers\SchoolMailTestController;
 use App\Http\Controllers\SchoolNotificationSettingsController;
 use App\Http\Controllers\SchoolScheduleExceptionController;
 use App\Http\Controllers\SchoolSettingsController;
+use App\Http\Controllers\StaffMemberController;
 use App\Http\Controllers\StudentAttendanceExceptionController;
 use App\Http\Controllers\StudentController;
 use App\Http\Controllers\SuperAdminController;
@@ -55,6 +59,9 @@ Route::prefix('familias')->name('families.')->group(function (): void {
     Route::get('/manifest.webmanifest', [FamilyDashboardController::class, 'manifest'])->name('manifest');
 
     Route::middleware('guardian')->group(function (): void {
+        Route::get('/excusas', [FamilyExcuseController::class, 'index'])->name('excuses.index');
+        Route::post('/excusas', [FamilyExcuseController::class, 'store'])->name('excuses.store');
+        Route::get('/avisos', [FamilyDashboardController::class, 'announcements'])->name('announcements.index');
         Route::get('/app', [FamilyDashboardController::class, 'index'])->name('dashboard');
         Route::get('/hijos/{student}', [FamilyDashboardController::class, 'show'])->name('children.show');
         Route::get('/hijos/{student}/actividad', [FamilyDashboardController::class, 'activity'])->middleware('throttle:120,1')->name('children.activity');
@@ -73,6 +80,11 @@ Route::get('/familia/{student}/actividad', [GuardianPortalController::class, 'ac
 Route::get('/familia/{student}/manifest.webmanifest', [GuardianPortalController::class, 'manifest'])->middleware(['signed', 'throttle:120,1'])->name('guardian.manifest');
 Route::get('/autorizar-salidas/{token}', [PublicEarlyDepartureController::class, 'show'])->middleware('throttle:120,1')->name('public.early-departures.show');
 Route::post('/autorizar-salidas/{token}', [PublicEarlyDepartureController::class, 'store'])->middleware('throttle:60,1')->name('public.early-departures.store');
+Route::post('/autorizar-salidas/{token}/excusas/{excuse}', [PublicEarlyDepartureController::class, 'reviewExcuse'])->name('public.early-departures.excuses.review');
+Route::get('/autorizar-salidas/{token}/excusas/{excuse}/certificado', [PublicEarlyDepartureController::class, 'excuseCertificate'])->name('public.early-departures.excuses.certificate');
+Route::get('/autorizar-salidas/{token}/excusas/{excuse}/audio', [PublicEarlyDepartureController::class, 'excuseAudio'])->name('public.early-departures.excuses.audio');
+Route::get('/autorizar-salidas/{token}/excusas/imprimir', [PublicEarlyDepartureController::class, 'printExcuses'])->name('public.early-departures.excuses.print-batch');
+Route::get('/autorizar-salidas/{token}/excusas/{excuse}/imprimir', [PublicEarlyDepartureController::class, 'printExcuse'])->name('public.early-departures.excuses.print');
 Route::delete('/autorizar-salidas/{token}/{authorization}', [PublicEarlyDepartureController::class, 'destroy'])->middleware('throttle:60,1')->name('public.early-departures.destroy');
 
 Route::prefix('iclock')
@@ -103,7 +115,7 @@ Route::prefix('api/biometric')->name('api.biometric.')->group(function (): void 
 Route::middleware(['role:superadmin,admin'])->prefix('dashboard/admin')->group(function (): void {
     Route::get('/', [DashboardController::class, 'admin'])->name('dashboard.admin');
     Route::get('/{page}', [DashboardController::class, 'admin'])
-        ->whereIn('page', ['overview', 'devices', 'enrollment', 'students', 'courses', 'teachers', 'settings', 'attendance', 'reports'])
+        ->whereIn('page', ['overview', 'devices', 'enrollment', 'students', 'courses', 'teachers', 'settings', 'attendance', 'reports', 'announcements'])
         ->name('dashboard.admin.page');
     Route::get('/reportes/exportar/excel', AttendanceReportExportController::class)->name('reports.export');
 
@@ -120,6 +132,13 @@ Route::middleware(['role:superadmin,admin'])->prefix('dashboard/admin')->group(f
         Route::post('/docentes', [TeacherController::class, 'store'])->name('teachers.store');
         Route::put('/docentes/{teacher}', [TeacherController::class, 'update'])->name('teachers.update');
         Route::delete('/docentes/{teacher}', [TeacherController::class, 'destroy'])->name('teachers.destroy');
+        Route::put('/docentes/{teacher}/identificador', [StaffMemberController::class, 'bindTeacher'])->name('teachers.bind-pin');
+        Route::post('/personal-apoyo', [StaffMemberController::class, 'store'])->name('staff.store');
+        Route::put('/personal-apoyo/{staffMember}', [StaffMemberController::class, 'update'])->name('staff.update');
+        Route::delete('/personal-apoyo/{staffMember}', [StaffMemberController::class, 'destroy'])->name('staff.destroy');
+        Route::post('/personal/biometria', [StaffMemberController::class, 'enroll'])->name('staff.enroll');
+        Route::put('/escuelas/{school}/indicadores-asistencia', AttendanceInsightSettingsController::class)->name('schools.attendance-insights.update');
+        Route::post('/escuelas/{school}/avisos', [SchoolAnnouncementController::class, 'store'])->name('schools.announcements.store');
         Route::put('/escuelas/{school}/configuracion', SchoolSettingsController::class)->name('schools.settings.update');
         Route::post('/escuelas/{school}/horarios-especiales', [SchoolScheduleExceptionController::class, 'store'])->name('schools.schedule-exceptions.store');
         Route::delete('/escuelas/{school}/horarios-especiales/{scheduleException}', [SchoolScheduleExceptionController::class, 'destroy'])->name('schools.schedule-exceptions.destroy');

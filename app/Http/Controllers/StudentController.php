@@ -87,7 +87,7 @@ class StudentController extends Controller
                     fn ($query) => $query->where('course_id', $request->integer('course_id')),
                 )->ignore($student),
             ],
-            'id_lector' => ['required', 'string', 'max:255', Rule::unique('students')->ignore($student)],
+            'id_lector' => ['required', 'string', 'max:255', Rule::unique('students')->ignore($student), Rule::unique('staff_members', 'id_lector')->where('school_id', $request->integer('school_id'))],
             'photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
     }

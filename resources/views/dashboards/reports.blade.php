@@ -4,6 +4,8 @@
         <span class="w-fit rounded-full bg-violet-100 px-3 py-2 text-xs font-black text-violet-700 dark:bg-violet-400/10 dark:text-violet-300">{{ $reportStartDate->format('d/m/Y') }} — {{ $reportEndDate->format('d/m/Y') }}</span>
     </header>
 
+    @include('dashboards.attendance-insights')
+
     <form class="grid gap-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:grid-cols-2 xl:grid-cols-4 dark:border-slate-800 dark:bg-slate-900" method="GET" action="{{ route($dashboardPageRoute, 'reports') }}" data-report-filter-form data-report-presets>
         @if ($selectedSchoolId && ($usuario['role'] ?? null) === 'superadmin')<input type="hidden" name="school_id" value="{{ $selectedSchoolId }}">@endif
         <input type="hidden" name="show_report" value="1">

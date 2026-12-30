@@ -43,9 +43,19 @@
 @endif
 
 @if ($activePage === 'teachers')
-<section id="teachers" class="{{ $cardClass }}">
-    <div class="border-b border-stone-100 px-5 py-5 sm:px-6 dark:border-slate-800"><p class="text-xs font-black uppercase tracking-[.18em] text-teal-700 dark:text-teal-300">Equipo del centro</p><h2 class="mt-1 text-xl font-black">Usuarios, roles y cursos</h2></div>
-    <form class="grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-4 sm:p-6" action="{{ route('teachers.store') }}" method="POST">@csrf
+<section id="teachers" class="space-y-5" data-personnel-filter="teachers">
+    <header class="flex flex-col gap-4 border-b border-stone-200 pb-5 sm:flex-row sm:items-end sm:justify-between dark:border-slate-800">
+        <div><p class="text-[11px] font-black uppercase tracking-[.2em] text-teal-500">Equipo del centro</p><h1 class="mt-1 text-2xl font-black tracking-tight">Docentes y personal</h1><p class="mt-1 text-sm text-slate-500">Gestión de usuarios, cursos e identificación biométrica.</p></div>
+        <div class="flex flex-wrap gap-2"><button class="rounded-xl bg-teal-600 px-4 py-2.5 text-sm font-black text-white" type="button" data-open-dialog="register-teacher-dialog">+ Registrar docente</button><button class="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-black text-white dark:bg-slate-700" type="button" data-open-dialog="register-support-dialog">+ Registrar personal</button></div>
+    </header>
+    <section class="grid grid-cols-2 overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm lg:grid-cols-4 dark:border-slate-800 dark:bg-slate-900">
+        @foreach ([['Docentes', $teachers->where('role', 'teacher')->count(), 'text-sky-500'], ['Personal de apoyo', $supportStaff->count(), 'text-sky-500'], ['Activos', $teachers->where('role', 'teacher')->where('is_active', true)->count() + $supportStaff->where('is_active', true)->count(), 'text-emerald-500'], ['ID pendiente', $teachers->where('role', 'teacher')->filter(fn ($teacher) => ! $teacher->staffMember?->id_lector)->count() + $supportStaff->whereNull('id_lector')->count(), 'text-amber-500']] as [$label, $value, $color])
+            <article class="border-stone-200 px-4 py-4 even:border-l lg:border-l lg:first:border-l-0 dark:border-slate-800"><p class="text-xs font-bold text-slate-500">{{ $label }}</p><p class="mt-1 text-3xl font-black {{ $color }}">{{ number_format($value) }}</p></article>
+        @endforeach
+    </section>
+    <dialog id="register-teacher-dialog" class="m-0 ml-auto h-full max-h-none w-full max-w-xl border-0 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/75 dark:bg-slate-900 dark:text-slate-100">
+    <header class="flex items-center justify-between border-b border-stone-200 p-5 dark:border-slate-800"><h2 class="text-xl font-black">Registrar docente</h2><button type="button" data-close-dialog class="text-2xl font-black">×</button></header>
+    <form class="grid gap-4 p-5 sm:grid-cols-2 sm:p-6" action="{{ route('teachers.store') }}" method="POST">@csrf
         <label class="text-sm font-bold"><span class="mb-2 block">Escuela</span><select class="{{ $fieldClass }}" name="school_id" required>@foreach ($schools as $school)<option value="{{ $school->id }}">{{ $school->name }}</option>@endforeach</select></label>
         <label class="text-sm font-bold"><span class="mb-2 block">Rol</span><select class="{{ $fieldClass }}" name="role"><option value="teacher">Docente · pasa lista</option><option value="viewer">Visualización · solo consulta</option><option value="admin">Admin · un centro</option></select></label>
         @foreach ([['name', 'Nombre completo', 'Docente'], ['username', 'Usuario', 'docente01'], ['email', 'Correo', 'docente@escuela.edu'], ['password', 'Contraseña', '10 caracteres mínimo'], ['password_confirmation', 'Confirmar contraseña', 'Repetir contraseña']] as [$name, $label, $placeholder])<label class="text-sm font-bold"><span class="mb-2 block">{{ $label }}</span><input class="{{ $fieldClass }}" name="{{ $name }}" type="{{ str_contains($name, 'password') ? 'password' : ($name === 'email' ? 'email' : 'text') }}" required placeholder="{{ $placeholder }}"></label>@endforeach
@@ -63,14 +73,34 @@
         </fieldset>
         <div class="flex items-end"><button class="w-full rounded-xl bg-slate-900 px-5 py-3 text-sm font-black text-white dark:bg-amber-300 dark:text-teal-950" type="submit">Crear docente</button></div>
     </form>
-    <div class="grid gap-3 border-t border-stone-100 p-5 md:grid-cols-2 xl:grid-cols-3 dark:border-slate-800">
+    </dialog>
+    <div class="grid gap-3 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm sm:grid-cols-[1fr_180px_auto] sm:items-end dark:border-slate-800 dark:bg-slate-900">
+        <label class="text-xs font-bold">Buscar docentes y usuarios<input class="{{ $fieldClass }} mt-1" type="search" data-personnel-search placeholder="Nombre, usuario, correo o ID del lector"></label>
+        <label class="text-xs font-bold">Estado<select class="{{ $fieldClass }} mt-1" data-personnel-status><option value="">Todos</option><option value="active">Activos</option><option value="inactive">Inactivos</option></select></label>
+        <p class="pb-2 text-xs font-bold text-slate-500" data-personnel-count aria-live="polite">{{ $teachers->count() }} registros</p>
+    </div>
+    <div class="overflow-x-auto rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <table class="w-full min-w-[760px] text-left"><thead class="bg-stone-50 text-[11px] font-black uppercase tracking-wider text-slate-500 dark:bg-slate-950"><tr><th class="px-5 py-3">Docente / usuario</th><th class="px-5 py-3">Rol y cursos</th><th class="px-5 py-3">ID del lector</th><th class="px-5 py-3">Estado</th><th class="px-5 py-3 text-right">Acciones</th></tr></thead><tbody class="divide-y divide-stone-100 dark:divide-slate-800">
         @forelse ($teachers as $teacher)
-            <article class="rounded-xl border border-stone-200 p-4 dark:border-slate-700">
-                <div class="flex justify-between"><p class="font-black">{{ $teacher->name }}</p><span class="text-xs font-bold {{ $teacher->is_active ? 'text-emerald-600' : 'text-slate-400' }}">{{ $teacher->is_active ? 'Activo' : 'Inactivo' }}</span></div>
-                <p class="mt-1 text-xs text-slate-500">{{ $teacher->username }} · {{ $teacher->email }}</p>
-                <p class="mt-3 text-sm font-semibold">{{ $teacher->courses->pluck('name')->join(', ') ?: 'Sin cursos' }}</p>
-                <details class="mt-3">
-                    <summary class="cursor-pointer text-xs font-black text-teal-700 dark:text-teal-300">Editar docente</summary>
+            <tr class="hover:bg-stone-50/70 dark:hover:bg-slate-800/40" data-personnel-row data-personnel-state="{{ $teacher->is_active ? 'active' : 'inactive' }}" data-personnel-search-value="{{ implode(' ', [$teacher->name, $teacher->username, $teacher->email, $teacher->staffMember?->id_lector, ['teacher' => 'Docente', 'admin' => 'Administración', 'viewer' => 'Visualización'][$teacher->role] ?? $teacher->role]) }}">
+                <td class="px-5 py-4"><p class="text-sm font-black">{{ $teacher->name }}</p><p class="mt-1 text-xs text-slate-500">{{ $teacher->username }} · {{ $teacher->email }}</p></td>
+                <td class="px-5 py-4 text-sm"><p class="font-bold">{{ ['teacher' => 'Docente', 'admin' => 'Administración', 'viewer' => 'Visualización'][$teacher->role] ?? $teacher->role }}</p><p class="mt-1 text-xs text-slate-500">{{ $teacher->courses->pluck('name')->join(', ') ?: 'Sin cursos' }}</p></td>
+                <td class="px-5 py-4 text-xs font-bold">{{ $teacher->staffMember?->id_lector ?: '—' }}</td>
+                <td class="px-5 py-4"><span class="rounded-full px-2.5 py-1 text-[11px] font-black {{ $teacher->is_active ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800' }}">{{ $teacher->is_active ? 'Activo' : 'Inactivo' }}</span></td>
+                <td class="px-5 py-4 text-right">
+                    <button class="rounded-lg px-3 py-2 text-xs font-black text-teal-600 ring-1 ring-inset ring-teal-200 dark:ring-teal-900" type="button" data-open-dialog="teacher-detail-{{ $teacher->id }}">Ver / editar</button>
+                    <dialog id="teacher-detail-{{ $teacher->id }}" class="m-0 ml-auto h-full max-h-none w-full max-w-xl border-0 bg-white p-5 text-left text-slate-900 shadow-2xl backdrop:bg-slate-950/75 dark:bg-slate-900 dark:text-slate-100">
+                    <header class="flex items-center justify-between border-b border-stone-200 pb-4 dark:border-slate-800"><h2 class="text-xl font-black">{{ $teacher->name }}</h2><button type="button" data-close-dialog class="text-2xl font-black">×</button></header>
+                @if ($teacher->role === 'teacher')
+                    <form class="mt-3 flex items-end gap-2" action="{{ route('teachers.bind-pin', $teacher) }}" method="POST">
+                        @csrf @method('PUT')
+                        <label class="min-w-0 flex-1 text-xs font-bold">ID del lector
+                            <input class="{{ $fieldClass }} mt-1" name="id_lector" inputmode="numeric" maxlength="14" value="{{ $teacher->staffMember?->id_lector }}" placeholder="Pendiente">
+                        </label>
+                        <button class="rounded-xl bg-teal-700 px-3 py-2 text-xs font-black text-white" type="submit">Guardar ID</button>
+                    </form>
+                @endif
+                <div class="mt-3">
                     <form class="mt-3 grid grid-cols-2 gap-2" action="{{ route('teachers.update', $teacher) }}" method="POST">
                         @csrf @method('PUT')
                         <input type="hidden" name="school_id" value="{{ $teacher->school_id }}">
@@ -93,12 +123,66 @@
                         </fieldset>
                         <button class="rounded-xl bg-teal-700 px-4 py-2 text-sm font-black text-white" type="submit">Guardar docente</button>
                     </form>
-                </details>
+                </div>
                 @if ($teacher->is_active)<form class="mt-3" action="{{ route('teachers.destroy', $teacher) }}" method="POST">@csrf @method('DELETE')<button class="text-xs font-black text-rose-600" type="submit">Desactivar docente</button></form>@endif
-            </article>
+                    </dialog>
+                </td>
+            </tr>
         @empty
-            <p class="text-sm text-slate-500">No hay docentes registrados.</p>
+            <tr data-personnel-initial-empty><td colspan="5" class="px-5 py-12 text-center text-sm text-slate-500">No hay docentes registrados.</td></tr>
         @endforelse
+        <tr class="hidden" data-personnel-empty><td colspan="5" class="px-5 py-12 text-center text-sm text-slate-500">No hay resultados para los filtros seleccionados.</td></tr>
+    </tbody></table>
+    </div>
+</section>
+<section class="mt-5 space-y-5" id="support-staff" data-personnel-filter="support">
+    <div class="border-b border-stone-100 pb-4 dark:border-slate-800">
+        <p class="text-xs font-black uppercase tracking-[.18em] text-teal-700 dark:text-teal-300">Equipo del centro</p>
+        <h2 class="mt-1 text-xl font-black">Personal de apoyo</h2>
+    </div>
+    <dialog id="register-support-dialog" class="m-0 ml-auto h-full max-h-none w-full max-w-xl border-0 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/75 dark:bg-slate-900 dark:text-slate-100">
+    <header class="flex items-center justify-between border-b border-stone-200 p-5 dark:border-slate-800"><h2 class="text-xl font-black">Registrar personal de apoyo</h2><button type="button" data-close-dialog class="text-2xl font-black">×</button></header>
+    <form class="grid gap-4 p-5 sm:grid-cols-2" action="{{ route('staff.store') }}" method="POST">
+        @csrf
+        <label class="text-sm font-bold">Escuela<select class="{{ $fieldClass }} mt-2" name="school_id" required>@foreach ($schools as $school)<option value="{{ $school->id }}">{{ $school->name }}</option>@endforeach</select></label>
+        <label class="text-sm font-bold">Nombre completo<input class="{{ $fieldClass }} mt-2" name="name" required></label>
+        <label class="text-sm font-bold">Cargo<input class="{{ $fieldClass }} mt-2" name="job_title" required placeholder="Conserjería, seguridad..."></label>
+        <label class="text-sm font-bold">ID del lector<input class="{{ $fieldClass }} mt-2" name="id_lector" inputmode="numeric" maxlength="14" placeholder="Opcional"></label>
+        <div class="flex items-end"><button class="w-full rounded-xl bg-slate-900 px-5 py-3 text-sm font-black text-white dark:bg-amber-300 dark:text-teal-950" type="submit">Registrar personal</button></div>
+    </form>
+    </dialog>
+    <div class="grid gap-3 rounded-2xl border border-stone-200 bg-white p-3 shadow-sm sm:grid-cols-[1fr_180px_auto] sm:items-end dark:border-slate-800 dark:bg-slate-900">
+        <label class="text-xs font-bold">Buscar personal de apoyo<input class="{{ $fieldClass }} mt-1" type="search" data-personnel-search placeholder="Nombre, cargo o ID del lector"></label>
+        <label class="text-xs font-bold">Estado<select class="{{ $fieldClass }} mt-1" data-personnel-status><option value="">Todos</option><option value="active">Activos</option><option value="inactive">Inactivos</option></select></label>
+        <p class="pb-2 text-xs font-bold text-slate-500" data-personnel-count aria-live="polite">{{ $supportStaff->count() }} registros</p>
+    </div>
+    <div class="overflow-x-auto rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <table class="w-full min-w-[650px] text-left"><thead class="bg-stone-50 text-[11px] font-black uppercase tracking-wider text-slate-500 dark:bg-slate-950"><tr><th class="px-5 py-3">Nombre</th><th class="px-5 py-3">Cargo</th><th class="px-5 py-3">ID del lector</th><th class="px-5 py-3">Estado</th><th class="px-5 py-3 text-right">Acciones</th></tr></thead><tbody class="divide-y divide-stone-100 dark:divide-slate-800">
+        @forelse ($supportStaff as $member)
+            <tr class="hover:bg-stone-50/70 dark:hover:bg-slate-800/40" data-personnel-row data-personnel-state="{{ $member->is_active ? 'active' : 'inactive' }}" data-personnel-search-value="{{ implode(' ', [$member->name, $member->job_title, $member->id_lector]) }}">
+                <td class="px-5 py-4 text-sm font-black">{{ $member->name }}</td><td class="px-5 py-4 text-sm">{{ $member->job_title }}</td><td class="px-5 py-4 text-xs font-bold">{{ $member->id_lector ?: 'Pendiente' }}</td><td class="px-5 py-4"><span class="rounded-full px-2.5 py-1 text-[11px] font-black {{ $member->is_active ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300' : 'bg-slate-100 text-slate-500 dark:bg-slate-800' }}">{{ $member->is_active ? 'Activo' : 'Inactivo' }}</span></td>
+                <td class="px-5 py-4 text-right">
+                <button class="rounded-lg px-3 py-2 text-xs font-black text-teal-600 ring-1 ring-inset ring-teal-200 dark:ring-teal-900" type="button" data-open-dialog="support-detail-{{ $member->id }}">Ver / editar</button>
+                <dialog id="support-detail-{{ $member->id }}" class="m-0 ml-auto h-full max-h-none w-full max-w-xl border-0 bg-white p-5 text-left text-slate-900 shadow-2xl backdrop:bg-slate-950/75 dark:bg-slate-900 dark:text-slate-100">
+                    <header class="flex items-center justify-between border-b border-stone-200 pb-4 dark:border-slate-800"><h2 class="text-xl font-black">{{ $member->name }}</h2><button type="button" data-close-dialog class="text-2xl font-black">×</button></header>
+                    <form class="mt-3 grid gap-2" action="{{ route('staff.update', $member) }}" method="POST">
+                        @csrf @method('PUT')
+                        <input type="hidden" name="school_id" value="{{ $member->school_id }}">
+                        <label class="text-xs font-bold">Nombre<input class="{{ $fieldClass }}" name="name" value="{{ $member->name }}" required></label>
+                        <label class="text-xs font-bold">Cargo<input class="{{ $fieldClass }}" name="job_title" value="{{ $member->job_title }}" required></label>
+                        <label class="text-xs font-bold">ID del lector<input class="{{ $fieldClass }}" name="id_lector" inputmode="numeric" maxlength="14" value="{{ $member->id_lector }}"></label>
+                        <button class="rounded-xl bg-teal-700 px-4 py-2 text-sm font-black text-white" type="submit">Guardar</button>
+                    </form>
+                @if ($member->is_active)
+                    <form class="mt-3" action="{{ route('staff.destroy', $member) }}" method="POST">@csrf @method('DELETE')<button class="text-xs font-black text-rose-600" type="submit">Desactivar</button></form>
+                @endif
+                </dialog></td>
+            </tr>
+        @empty
+            <tr data-personnel-initial-empty><td colspan="5" class="px-5 py-12 text-center text-sm text-slate-500">No hay personal de apoyo registrado.</td></tr>
+        @endforelse
+        <tr class="hidden" data-personnel-empty><td colspan="5" class="px-5 py-12 text-center text-sm text-slate-500">No hay resultados para los filtros seleccionados.</td></tr>
+    </tbody></table>
     </div>
 </section>
 @endif

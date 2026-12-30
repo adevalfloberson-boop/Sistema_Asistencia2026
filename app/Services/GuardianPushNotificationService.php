@@ -3,7 +3,11 @@
 namespace App\Services;
 
 use App\Models\Attendance;
+use App\Models\AttendanceInsightAlert;
+use App\Models\GuardianExcuse;
 use App\Models\GuardianPushSubscription;
+use App\Models\SchoolAnnouncement;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use JsonException;
@@ -31,10 +35,74 @@ class GuardianPushNotificationService
             ->unique('endpoint_hash')
             ->values();
 
-        if ($subscriptions->isEmpty()) {
+        $this->deliver($subscriptions, $this->payload($attendance), 'attendance-'.$attendance->id);
+    }
+
+    public function sendExcuseDecision(GuardianExcuse $excuse): void
+    {
+        if (! $this->isConfigured() || ! $excuse->guardian->is_active) {
             return;
         }
 
+        $payload = json_encode([
+            'title' => $excuse->status === 'approved' ? 'Excusa aprobada' : 'Excusa rechazada',
+            'body' => 'Consulta el estado de tu excusa en la app familiar.',
+            'tag' => 'excuse-'.$excuse->id,
+            'url' => route('families.excuses.index'),
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        $this->deliver($excuse->guardian->pushSubscriptions, $payload, 'excuse-'.$excuse->id);
+    }
+
+    public function sendInsightAlert(AttendanceInsightAlert $alert): void
+    {
+        if (! $this->isConfigured()) {
+            return;
+        }
+
+        $student = $alert->student;
+        $subscriptions = $student->guardians()->where('guardians.is_active', true)
+            ->with('pushSubscriptions')->get()->flatMap->pushSubscriptions->unique('endpoint_hash')->values();
+        $payload = json_encode([
+            'title' => $alert->label(),
+            'body' => trim($student->nombre.' '.$student->apellido).' · '.$alert->days.' días escolares consecutivos. Consulta el aviso en la aplicación.',
+            'tag' => 'attendance-alert-'.$alert->id,
+            'url' => route('families.dashboard').'#avisos-asistencia',
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        $this->deliver($subscriptions, $payload, 'attendance-alert-'.$alert->id);
+    }
+
+    /** @return array{status: string, sent: int, failed: int} */
+    public function sendSchoolAnnouncement(SchoolAnnouncement $announcement): array
+    {
+        $subscriptions = $announcement->recipients()->where('guardians.is_active', true)
+            ->with('pushSubscriptions')->get()->flatMap->pushSubscriptions->unique('endpoint_hash')->values();
+        if ($subscriptions->isEmpty()) {
+            return ['status' => 'no_devices', 'sent' => 0, 'failed' => 0];
+        }
+        if (! $this->isConfigured()) {
+            return ['status' => 'unavailable', 'sent' => 0, 'failed' => 0];
+        }
+
+        $payload = json_encode([
+            'title' => $announcement->title,
+            'body' => Str::limit($announcement->message, 220),
+            'tag' => 'school-announcement-'.$announcement->id,
+            'url' => route('families.announcements.index'),
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+        return $this->deliver($subscriptions, $payload, 'school-announcement-'.$announcement->id);
+    }
+
+    /** @return array{status: string, sent: int, failed: int} */
+    private function deliver(Collection $subscriptions, string $payload, string $topic): array
+    {
+        if ($subscriptions->isEmpty()) {
+            return ['status' => 'no_devices', 'sent' => 0, 'failed' => 0];
+        }
+
+        $sent = 0;
         try {
             $webPush = new WebPush([
                 'VAPID' => [
@@ -47,11 +115,10 @@ class GuardianPushNotificationService
                 'urgency' => 'high',
             ]);
             $webPush->setReuseVAPIDHeaders(true);
-            $payload = $this->payload($attendance);
 
             foreach ($subscriptions as $subscription) {
                 $webPush->queueNotification($this->subscription($subscription), $payload, [
-                    'topic' => 'attendance-'.$attendance->id,
+                    'topic' => $topic,
                 ]);
             }
 
@@ -69,23 +136,32 @@ class GuardianPushNotificationService
                 }
 
                 if ($report->isSuccess()) {
+                    $sent++;
                     $subscription->forceFill(['last_used_at' => now()])->save();
 
                     continue;
                 }
 
                 Log::warning('No se pudo entregar una notificación push familiar.', [
-                    'attendance_id' => $attendance->id,
+                    'topic' => $topic,
                     'subscription_id' => $subscription->id,
                     'reason' => Str::limit($report->getReason(), 300),
                 ]);
             }
         } catch (Throwable $exception) {
             Log::error('Falló el envío de notificaciones push familiares.', [
-                'attendance_id' => $attendance->id,
+                'topic' => $topic,
                 'exception' => $exception::class,
             ]);
         }
+
+        $failed = max(0, $subscriptions->count() - $sent);
+
+        return [
+            'status' => $failed === 0 ? 'sent' : ($sent > 0 ? 'partial' : 'failed'),
+            'sent' => $sent,
+            'failed' => $failed,
+        ];
     }
 
     private function isConfigured(): bool

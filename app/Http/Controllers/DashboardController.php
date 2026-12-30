@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Attendance;
+use App\Models\AttendanceInsight;
+use App\Models\AttendanceInsightAlert;
 use App\Models\AttendanceNotification;
 use App\Models\BiometricDevice;
 use App\Models\BiometricEnrollment;
@@ -11,6 +13,8 @@ use App\Models\ClassSession;
 use App\Models\Course;
 use App\Models\DeviceCommand;
 use App\Models\School;
+use App\Models\SchoolAnnouncement;
+use App\Models\StaffMember;
 use App\Models\Student;
 use App\Models\StudentAttendanceException;
 use App\Models\User;
@@ -39,7 +43,7 @@ class DashboardController extends Controller
 
     public function superadminPage(Request $request, string $page): View
     {
-        abort_unless(in_array($page, ['overview', 'devices', 'enrollment', 'students', 'courses', 'teachers', 'settings', 'attendance', 'reports'], true), 404);
+        abort_unless(in_array($page, ['overview', 'devices', 'enrollment', 'students', 'courses', 'teachers', 'settings', 'attendance', 'reports', 'announcements'], true), 404);
 
         return $this->renderDashboard(
             $request->session()->get('user'),
@@ -55,7 +59,7 @@ class DashboardController extends Controller
 
     public function admin(Request $request, string $page = 'overview'): View
     {
-        abort_unless(in_array($page, ['overview', 'devices', 'enrollment', 'students', 'courses', 'teachers', 'settings', 'attendance', 'reports'], true), 404);
+        abort_unless(in_array($page, ['overview', 'devices', 'enrollment', 'students', 'courses', 'teachers', 'settings', 'attendance', 'reports', 'announcements'], true), 404);
 
         $usuario = session('user');
         $isSchoolAdmin = ($usuario['role'] ?? null) === 'admin';
@@ -203,8 +207,8 @@ class DashboardController extends Controller
 
         $studentQuery->where('is_active', true);
         $studentsTotal = 0;
-        $attendanceEligibleTotal = 0;
-        $presentEligibleToday = 0;
+        $attendanceSummaryTotal = 0;
+        $presentSummaryToday = 0;
         $presentToday = 0;
         $departuresToday = 0;
         $absentToday = 0;
@@ -241,6 +245,8 @@ class DashboardController extends Controller
         $reportStudentRows = collect();
         $reportStudentClassHistory = collect();
         $reportRiskStudents = collect();
+        $automaticInsights = collect();
+        $automaticInsightAlerts = collect();
         $reportIncompleteSessions = collect();
         $reportPreviousSummary = ['sessions' => 0, 'attendance_percentage' => 0.0];
         $reportNumber = 'REP-'.now()->format('Ymd').'-'.strtoupper(substr(sha1((string) $request?->getQueryString()), 0, 6));
@@ -262,9 +268,7 @@ class DashboardController extends Controller
                 ->get(['id', 'school_id', 'course_id', 'nombre', 'apellido', 'matricula', 'curso', 'sexo', 'father_email', 'mother_email']);
             $studentsTotal = $overviewStudents->count();
             $todayAttendances = (clone $attendanceQuery)->whereDate('fecha_hora', $analysisDate);
-            $presentToday = (clone $todayAttendances)->where('tipo', 'Entrada')->distinct()->count('student_id');
             $departuresToday = (clone $todayAttendances)->where('tipo', 'Salida')->distinct()->count('student_id');
-            $absentToday = max(0, $studentsTotal - $presentToday);
             $presentStudentIds = (clone $todayAttendances)
                 ->where('tipo', 'Entrada')
                 ->distinct()
@@ -274,15 +278,14 @@ class DashboardController extends Controller
                 ->where('is_late', true)
                 ->distinct()
                 ->pluck('student_id');
+            $internshipStudentIds = $this->attendanceExcludedStudentIds($overviewStudents, $analysisDate, $selectedSchoolId);
+            $attendanceSummaryTotal = $studentsTotal;
             $presentStudentsToday = $overviewStudents->whereIn('id', $presentStudentIds)->values();
             $lateStudentsToday = $overviewStudents->whereIn('id', $lateStudentIds)->values();
-            $internshipStudentIds = $this->attendanceExcludedStudentIds($overviewStudents, $analysisDate, $selectedSchoolId);
-            $attendanceEligibleStudents = $overviewStudents->whereNotIn('id', $internshipStudentIds)->values();
-            $attendanceEligibleTotal = $attendanceEligibleStudents->count();
-            $presentEligibleToday = $attendanceEligibleStudents->whereIn('id', $presentStudentIds)->count();
+            $presentToday = $presentStudentsToday->count();
+            $presentSummaryToday = $presentToday;
             $absentStudentsToday = $overviewStudents
                 ->whereNotIn('id', $presentStudentIds)
-                ->whereNotIn('id', $internshipStudentIds)
                 ->values();
             $absentToday = $absentStudentsToday->count();
             $overviewGenderSummary = [
@@ -318,7 +321,7 @@ class DashboardController extends Controller
                     'present_female' => $presentStudents->where('sexo', 'Femenino')->count(),
                     'present_male' => $presentStudents->where('sexo', 'Masculino')->count(),
                 ];
-            })->sortByDesc('porcentaje')->values();
+            })->sortBy('curso', SORT_NATURAL | SORT_FLAG_CASE)->values();
 
             $weeklyTrend = collect(range(4, 0))->map(function (int $daysAgo) use ($attendanceQuery, $overviewStudents, $selectedSchoolId): array {
                 $date = today()->subDays($daysAgo);
@@ -458,6 +461,15 @@ class DashboardController extends Controller
                 ->orderBy('nombre')
                 ->orderBy('apellido')
                 ->get(['id', 'school_id', 'course_id', 'nombre', 'apellido', 'matricula', 'curso', 'sexo']);
+            $automaticInsights = AttendanceInsight::query()->with(['student', 'school'])->latestForSchools()
+                ->whereIn('student_id', $reportStudents->pluck('id'))
+                ->whereIn('school_id', $schools->modelKeys())
+                ->get();
+            $automaticInsightAlerts = AttendanceInsightAlert::query()->with('student')
+                ->whereIn('student_id', $reportStudents->pluck('id'))
+                ->whereIn('school_id', $schools->modelKeys())
+                ->where('last_seen_on', '>=', today()->subDays(30)->toDateString())
+                ->latest('last_seen_on')->get();
             $selectedReportStudent = $reportStudents->firstWhere('id', $request?->integer('report_student_id'));
 
             if ($selectedReportStudent !== null) {
@@ -798,12 +810,17 @@ class DashboardController extends Controller
         $allCourses = in_array($activePage, ['overview', 'students', 'courses', 'teachers'], true)
             ? Course::query()->with('school')->withCount('students')->when($lockedSchoolId, fn ($query, int $schoolId) => $query->where('school_id', $schoolId))->orderBy('school_id')->orderBy('name')->get()
             : collect();
-        $teachers = $activePage === 'teachers' ? User::query()
-            ->whereIn('role', ['admin', 'teacher', 'viewer'])
-            ->with(['school', 'courses'])
+        $teachers = in_array($activePage, ['teachers', 'enrollment'], true) ? User::query()
+            ->when($activePage === 'enrollment', fn ($query) => $query->where('role', 'teacher')->where('is_active', true), fn ($query) => $query->whereIn('role', ['admin', 'teacher', 'viewer']))
+            ->with(['school', 'courses', 'staffMember'])
             ->when($lockedSchoolId, fn ($query, int $schoolId) => $query->where('school_id', $schoolId))
             ->orderBy('name')
             ->get() : collect();
+        $supportStaff = in_array($activePage, ['teachers', 'enrollment'], true) ? StaffMember::query()
+            ->whereNull('teacher_id')
+            ->when($activePage === 'enrollment', fn ($query) => $query->where('is_active', true))
+            ->when($lockedSchoolId, fn ($query, int $schoolId) => $query->where('school_id', $schoolId))
+            ->orderBy('name')->get() : collect();
         $enrollments = $activePage === 'enrollment' ? BiometricEnrollment::query()
             ->with(['student', 'device'])
             ->when($lockedSchoolId, fn ($query, int $schoolId) => $query->whereHas('device', fn ($deviceQuery) => $deviceQuery->where('school_id', $schoolId)))
@@ -863,6 +880,12 @@ class DashboardController extends Controller
                 ->take(20)
                 ->get();
 
+        $announcementSchool = $activePage === 'announcements' ? $schools->firstWhere('id', $selectedSchoolId) : null;
+        $announcementCourses = $announcementSchool?->courses()->where('is_active', true)->orderBy('name')->get() ?? collect();
+        $schoolAnnouncements = $announcementSchool === null
+            ? collect()
+            : SchoolAnnouncement::query()->where('school_id', $announcementSchool->id)->latest()->paginate(15)->withQueryString();
+
         return view('layouts.dashboard', [
             'usuario' => $usuario,
             'roleLabel' => $roleLabel,
@@ -870,6 +893,9 @@ class DashboardController extends Controller
             'dashboardBaseRoute' => $dashboardBaseRoute,
             'dashboardPageRoute' => $dashboardPageRoute,
             'activePage' => $activePage,
+            'announcementSchool' => $announcementSchool,
+            'announcementCourses' => $announcementCourses,
+            'schoolAnnouncements' => $schoolAnnouncements,
             'analysisDate' => $analysisDate,
             'selectedSchoolId' => $selectedSchoolId,
             'selectedCourse' => $selectedCourse,
@@ -879,7 +905,7 @@ class DashboardController extends Controller
                 'presentes_hoy' => $presentToday,
                 'ausentes_hoy' => $absentToday,
                 'salidas_hoy' => $departuresToday,
-                'porcentaje_hoy' => $attendanceEligibleTotal === 0 ? 0 : round(($presentEligibleToday / $attendanceEligibleTotal) * 100, 1),
+                'porcentaje_hoy' => $attendanceSummaryTotal === 0 ? 0 : round(($presentSummaryToday / $attendanceSummaryTotal) * 100, 1),
             ],
             'asistenciaPorCurso' => $attendanceByCourse,
             'tendenciaSemanal' => $weeklyTrend,
@@ -915,6 +941,9 @@ class DashboardController extends Controller
             'reportStudentRows' => $reportStudentRows,
             'reportStudentClassHistory' => $reportStudentClassHistory,
             'reportRiskStudents' => $reportRiskStudents,
+            'automaticInsights' => $automaticInsights,
+            'automaticInsightAlerts' => $automaticInsightAlerts,
+            'insightSchool' => $schools->firstWhere('id', $selectedSchoolId),
             'reportIncompleteSessions' => $reportIncompleteSessions,
             'reportPreviousSummary' => $reportPreviousSummary,
             'reportNumber' => $reportNumber,
@@ -927,6 +956,7 @@ class DashboardController extends Controller
             'studentSummary' => $studentSummary,
             'allCourses' => $allCourses,
             'teachers' => $teachers,
+            'supportStaff' => $supportStaff,
             'enrollments' => $enrollments,
             'recentCommands' => $recentCommands,
             'shareSchool' => $shareSchool,

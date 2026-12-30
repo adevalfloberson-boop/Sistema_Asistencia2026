@@ -10,6 +10,7 @@ class AdmsEvent extends Model
     protected $fillable = [
         'biometric_device_id',
         'student_id',
+        'staff_member_id',
         'attendance_id',
         'device_event_key',
         'table_name',

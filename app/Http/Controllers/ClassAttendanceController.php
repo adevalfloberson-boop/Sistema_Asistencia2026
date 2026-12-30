@@ -6,6 +6,7 @@ use App\Models\Attendance;
 use App\Models\ClassAttendanceVerification;
 use App\Models\ClassSession;
 use App\Models\Course;
+use App\Models\GuardianExcuse;
 use App\Models\Student;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
@@ -116,19 +117,23 @@ class ClassAttendanceController extends Controller
             ]);
         }
 
-        ClassAttendanceVerification::query()->updateOrCreate(
-            [
-                'class_session_id' => $classSession->id,
-                'student_id' => $student->id,
-            ],
-            [
-                'teacher_id' => $teacher->id,
-                'status' => $validated['status'],
-                'was_on_campus' => $isOnCampus,
-                'note' => $validated['note'] ?? null,
-                'verified_at' => now(),
-            ],
-        );
+        DB::transaction(function () use ($classSession, $student, $teacher, $validated, $isOnCampus): void {
+            $lockedSession = ClassSession::query()->whereKey($classSession->id)->lockForUpdate()->firstOrFail();
+            abort_if($lockedSession->status === 'closed', 422);
+            ClassAttendanceVerification::query()->updateOrCreate(
+                [
+                    'class_session_id' => $classSession->id,
+                    'student_id' => $student->id,
+                ],
+                [
+                    'teacher_id' => $teacher->id,
+                    'status' => $this->excusedStatus($classSession, $student->id, $validated['status']),
+                    'was_on_campus' => $isOnCampus,
+                    'note' => $validated['note'] ?? null,
+                    'verified_at' => now(),
+                ],
+            );
+        });
 
         return redirect()
             ->route('dashboard.docente', [
@@ -175,6 +180,7 @@ class ClassAttendanceController extends Controller
             ->map(fn ($records): Attendance => $records->last());
 
         DB::transaction(function () use ($attendance, $campusRecords, $classSession, $teacher): void {
+            ClassSession::query()->whereKey($classSession->id)->lockForUpdate()->firstOrFail();
             foreach ($attendance as $studentId => $status) {
                 $isOnCampus = $campusRecords->get((int) $studentId)?->tipo === 'Entrada';
                 $storedStatus = $status === 'absent'
@@ -190,7 +196,7 @@ class ClassAttendanceController extends Controller
                     ],
                     [
                         'teacher_id' => $teacher->id,
-                        'status' => $storedStatus,
+                        'status' => $this->excusedStatus($classSession, (int) $studentId, $storedStatus),
                         'was_on_campus' => $isOnCampus,
                         'verified_at' => now(),
                     ],
@@ -222,6 +228,7 @@ class ClassAttendanceController extends Controller
         abort_unless($classSession->teacher_id === $teacher->id, 403);
 
         DB::transaction(function () use ($classSession, $teacher): void {
+            ClassSession::query()->whereKey($classSession->id)->lockForUpdate()->firstOrFail();
             $this->finalizeMissingAbsences($classSession, $teacher);
 
             $classSession->update([
@@ -236,6 +243,16 @@ class ClassAttendanceController extends Controller
                 'date' => $classSession->scheduled_at->toDateString(),
             ])
             ->with('success', 'Sesión cerrada y reporte de asistencia guardado.');
+    }
+
+    private function excusedStatus(ClassSession $session, int $studentId, string $status): string
+    {
+        if (in_array($status, [ClassAttendanceVerification::StatusAbsentCampus, ClassAttendanceVerification::StatusCampusAbsentClass], true)
+            && GuardianExcuse::query()->approvedOn($session->scheduled_at)->where('student_id', $studentId)->exists()) {
+            return ClassAttendanceVerification::StatusExcused;
+        }
+
+        return $status;
     }
 
     private function teacher(Request $request): User
@@ -286,12 +303,14 @@ class ClassAttendanceController extends Controller
             ->map(fn ($records): Attendance => $records->last());
 
         return DB::transaction(function () use ($campusRecords, $classSession, $students, $teacher): int {
+            ClassSession::query()->whereKey($classSession->id)->lockForUpdate()->firstOrFail();
             $synchronized = 0;
+            $excused = GuardianExcuse::query()->approvedOn($classSession->scheduled_at)->whereIn('student_id', $students->modelKeys())->pluck('student_id');
 
             foreach ($students as $student) {
                 $isOnCampus = $campusRecords->get($student->id)?->tipo === 'Entrada';
 
-                if (! $isOnCampus) {
+                if (! $isOnCampus && ! $excused->contains($student->id)) {
                     continue;
                 }
 
@@ -302,14 +321,14 @@ class ClassAttendanceController extends Controller
                     ],
                     [
                         'teacher_id' => $teacher->id,
-                        'status' => ClassAttendanceVerification::StatusPresent,
-                        'was_on_campus' => true,
-                        'note' => 'Presencia confirmada automáticamente por el lector biométrico.',
+                        'status' => $isOnCampus ? ClassAttendanceVerification::StatusPresent : ClassAttendanceVerification::StatusExcused,
+                        'was_on_campus' => $isOnCampus,
+                        'note' => $isOnCampus ? 'Presencia confirmada automáticamente por el lector biométrico.' : 'Excusa familiar aprobada.',
                         'verified_at' => now(),
                     ],
                 );
 
-                if ($verification->wasRecentlyCreated) {
+                if ($verification->wasRecentlyCreated && $isOnCampus) {
                     $synchronized++;
                 }
             }
@@ -338,7 +357,7 @@ class ClassAttendanceController extends Controller
                 ],
                 [
                     'teacher_id' => $teacher->id,
-                    'status' => ClassAttendanceVerification::StatusAbsentCampus,
+                    'status' => $this->excusedStatus($classSession, $student->id, ClassAttendanceVerification::StatusAbsentCampus),
                     'was_on_campus' => false,
                     'note' => 'Ausencia confirmada al cerrar la lista de la clase.',
                     'verified_at' => now(),
